@@ -42,6 +42,9 @@ export interface SwarmConfig {
   pumpPortalApiUrl: string;
   pinataJwt: string | null;
   xOAuth2AccessToken: string | null;
+  xOAuth2RefreshToken: string | null;
+  xOAuth2ClientId: string | null;
+  xOAuth2ClientSecret: string | null;
   xApiKey: string | null;
   xApiSecret: string | null;
   xAccessToken: string | null;

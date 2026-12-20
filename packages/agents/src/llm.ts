@@ -71,6 +71,7 @@ export function buildDeterministicMascotSvg(name: string, symbol: string): strin
 
 export class LlmClient {
   private readonly ai: GoogleGenAI | null;
+  private readonly aiBeta: GoogleGenAI | null;
   private readonly budgetGuard: BudgetGuard;
 
   constructor(
@@ -80,6 +81,9 @@ export class LlmClient {
     this.budgetGuard = new BudgetGuard(config.dailyAiBudgetUsd);
     this.ai = config.geminiApiKey
       ? new GoogleGenAI({ apiKey: config.geminiApiKey })
+      : null;
+    this.aiBeta = config.geminiApiKey
+      ? new GoogleGenAI({ apiKey: config.geminiApiKey, apiVersion: 'v1beta' })
       : null;
   }
 
@@ -174,25 +178,29 @@ export class LlmClient {
     estimatedCostUsd?: number;
   }): Promise<MascotResult> {
     const costUsd = params.estimatedCostUsd ?? 0.02;
-    if (this.ai && this.config.enableImageGen && !this.config.dryRun) {
+    if (this.aiBeta && this.config.enableImageGen && !this.config.dryRun) {
       const currentLedger = this.store.getState().ledger;
       if (this.budgetGuard.canSpend(currentLedger, costUsd)) {
-        const interaction = await this.ai.interactions.create({
-          model: this.config.geminiImageModel,
-          response_modalities: ['image'],
-          input: params.prompt,
-        });
-        const img = interaction.output_image;
-        if (img?.data) {
-          this.store.update((draft) => {
-            draft.ledger = this.budgetGuard.recordSpend(draft.ledger, costUsd);
+        try {
+          const interaction = await this.aiBeta.interactions.create({
+            model: this.config.geminiImageModel,
+            response_modalities: ['image'],
+            input: params.prompt,
           });
-          return {
-            buffer: Buffer.from(img.data, 'base64'),
-            mimeType: 'image/png',
-            base64: img.data,
-            usedMock: false,
-          };
+          const img = interaction.output_image;
+          if (img?.data) {
+            this.store.update((draft) => {
+              draft.ledger = this.budgetGuard.recordSpend(draft.ledger, costUsd);
+            });
+            return {
+              buffer: Buffer.from(img.data, 'base64'),
+              mimeType: 'image/png',
+              base64: img.data,
+              usedMock: false,
+            };
+          }
+        } catch {
+          // Graceful fallback (e.g. Free Tier 429 on image model) so launches never crash
         }
       }
     }

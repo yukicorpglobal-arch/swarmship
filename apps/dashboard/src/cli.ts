@@ -59,7 +59,12 @@ async function main(): Promise<void> {
   }
 
   if (command === 'launch-mother') {
-    const result = await orchestrator.launchMotherToken();
+    const devBuyArg = process.argv.find((a) => a.startsWith('--dev-buy='));
+    const rawDevBuy = devBuyArg
+      ? Number(devBuyArg.split('=')[1])
+      : Number(process.env.MOTHER_DEV_BUY_SOL ?? '0.05');
+    const devBuySol = Number.isFinite(rawDevBuy) ? rawDevBuy : 0.05;
+    const result = await orchestrator.launchMotherToken({ devBuySol });
     console.log(
       JSON.stringify(
         {

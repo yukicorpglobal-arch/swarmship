@@ -20,6 +20,7 @@
     "cycle:dry": "node --import tsx apps/dashboard/src/cli.ts cycle",
     "launch:mother": "node --import tsx apps/dashboard/src/cli.ts launch-mother",
     "daemon": "node --import tsx apps/dashboard/src/cli.ts daemon",
+    "x:campaign": "node --import tsx scripts/x-campaign.ts",
     "treasury:check": "node --import tsx apps/dashboard/src/cli.ts treasury",
     "status": "node --import tsx apps/dashboard/src/cli.ts status",
     "dashboard": "node --import tsx apps/dashboard/src/server.ts"

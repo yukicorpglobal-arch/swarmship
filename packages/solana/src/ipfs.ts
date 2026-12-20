@@ -52,6 +52,8 @@ export async function uploadMetadataToIpfs(
       symbol: concept.symbol,
       description: concept.description,
       image: imageUri,
+      twitter: 'https://x.com/yukicorptek',
+      website: 'https://github.com/yukicorpglobal-arch/swarmship',
       showName: true,
       createdOn: 'https://pump.fun',
     };
@@ -90,6 +92,8 @@ export async function uploadMetadataToIpfs(
   form.append('name', concept.name);
   form.append('symbol', concept.symbol);
   form.append('description', concept.description);
+  form.append('twitter', 'https://x.com/yukicorptek');
+  form.append('website', 'https://github.com/yukicorpglobal-arch/swarmship');
   form.append('showName', 'true');
 
   const res = await fetch('https://pump.fun/api/ipfs', {

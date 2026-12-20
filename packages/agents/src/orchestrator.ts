@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   StateStore,
   validateMainnetConfig,
@@ -134,19 +136,27 @@ export class SwarmOrchestrator {
       mascotMimeType: 'image/svg+xml',
     };
 
-    const mascot = await this.llm.generateMascot({
-      name: concept.name,
-      symbol: concept.symbol,
-      prompt: concept.mascotPrompt,
-    });
-    concept.mascotMimeType = mascot.mimeType;
-    concept.mascotSvg = mascot.svg;
-    concept.mascotBase64 = mascot.base64;
+    const customLogoPath = resolve(process.cwd(), 'assets', 'swarmship-logo.png');
+    let imageBuffer: Buffer;
+    if (existsSync(customLogoPath)) {
+      imageBuffer = readFileSync(customLogoPath);
+      concept.mascotMimeType = 'image/png';
+    } else {
+      const mascot = await this.llm.generateMascot({
+        name: concept.name,
+        symbol: concept.symbol,
+        prompt: concept.mascotPrompt,
+      });
+      imageBuffer = mascot.buffer;
+      concept.mascotMimeType = mascot.mimeType;
+      concept.mascotSvg = mascot.svg;
+      concept.mascotBase64 = mascot.base64;
+    }
 
     const devBuySol = options?.devBuySol ?? 0;
     const result = await this.pumpClient.deployToken({
       concept,
-      imageBuffer: mascot.buffer,
+      imageBuffer,
       quoteMint: null,
       devBuySol,
       gatekeeperScore: 100,

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   SocialRateGuard,
   type BudgetLedger,
@@ -7,7 +9,17 @@ import {
 import { buildOAuth1Header } from './oauth1.js';
 
 const X_TWEETS_URL = 'https://api.x.com/2/tweets';
+const X_USERS_ME_URL = 'https://api.x.com/2/users/me';
+const X_OAUTH2_TOKEN_URL = 'https://api.x.com/2/oauth2/token';
 const MAX_TWEET_LENGTH = 280;
+
+export interface XMention {
+  id: string;
+  text: string;
+  authorId: string;
+  conversationId?: string;
+  createdAt?: string;
+}
 
 export interface XPostResult {
   ok: boolean;
@@ -19,25 +31,40 @@ export interface XPostResult {
   updatedLedger: BudgetLedger;
 }
 
+export function enforceSingleCashtag(text: string): string {
+  let seenCashtag = false;
+  return text.replace(/\$([A-Za-z][A-Za-z0-9]{1,9})\b/g, (match, sym: string) => {
+    if (!seenCashtag) {
+      seenCashtag = true;
+      return match;
+    }
+    return sym;
+  });
+}
+
 export function clampTweetText(text: string): string {
-  const cleaned = text.trim();
+  const cleaned = enforceSingleCashtag(text.trim());
   if (cleaned.length <= MAX_TWEET_LENGTH) return cleaned;
   return `${cleaned.slice(0, MAX_TWEET_LENGTH - 1)}…`;
 }
 
 export class XClient {
   private readonly rateGuard: SocialRateGuard;
+  private accessToken: string | null;
+  private refreshToken: string | null;
 
   constructor(private readonly config: SwarmConfig) {
     this.rateGuard = new SocialRateGuard(
       config.maxXPostsPerDay,
       config.maxXPostsPerMonth
     );
+    this.accessToken = config.xOAuth2AccessToken;
+    this.refreshToken = config.xOAuth2RefreshToken;
   }
 
   hasCredentials(): boolean {
     return Boolean(
-      this.config.xOAuth2AccessToken ||
+      this.accessToken ||
         (this.config.xApiKey &&
           this.config.xApiSecret &&
           this.config.xAccessToken &&
@@ -45,10 +72,158 @@ export class XClient {
     );
   }
 
+  private canRefreshOAuth2(): boolean {
+    return Boolean(this.refreshToken && this.config.xOAuth2ClientId);
+  }
+
+  private persistTokensToEnv(newAccess: string, newRefresh?: string): void {
+    try {
+      const envPath = resolve(process.cwd(), '.env');
+      if (!existsSync(envPath)) return;
+      let content = readFileSync(envPath, 'utf8');
+      content = content.replace(
+        /^X_OAUTH2_ACCESS_TOKEN=.*$/m,
+        `X_OAUTH2_ACCESS_TOKEN=${newAccess}`
+      );
+      if (newRefresh) {
+        content = content.replace(
+          /^X_OAUTH2_REFRESH_TOKEN=.*$/m,
+          `X_OAUTH2_REFRESH_TOKEN=${newRefresh}`
+        );
+      }
+      writeFileSync(envPath, content, 'utf8');
+    } catch {
+      // Non-fatal if .env is not writable
+    }
+  }
+
+  async refreshOAuth2Token(): Promise<boolean> {
+    if (!this.canRefreshOAuth2()) return false;
+    const body = new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: this.refreshToken!,
+      client_id: this.config.xOAuth2ClientId!,
+    });
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    };
+    if (this.config.xOAuth2ClientSecret) {
+      const basic = Buffer.from(
+        `${this.config.xOAuth2ClientId}:${this.config.xOAuth2ClientSecret}`
+      ).toString('base64');
+      headers.Authorization = `Basic ${basic}`;
+    }
+
+    const res = await fetch(X_OAUTH2_TOKEN_URL, {
+      method: 'POST',
+      headers,
+      body: body.toString(),
+    });
+    if (!res.ok) return false;
+
+    const data = (await res.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+    };
+    if (!data.access_token) return false;
+
+    this.accessToken = data.access_token;
+    if (data.refresh_token) {
+      this.refreshToken = data.refresh_token;
+    }
+    this.persistTokensToEnv(data.access_token, data.refresh_token);
+    return true;
+  }
+
+  private async sendTweetRequest(text: string, replyToTweetId?: string): Promise<Response> {
+    const authHeader = this.accessToken
+      ? `Bearer ${this.accessToken}`
+      : buildOAuth1Header({
+          method: 'POST',
+          url: X_TWEETS_URL,
+          credentials: {
+            consumerKey: this.config.xApiKey!,
+            consumerSecret: this.config.xApiSecret!,
+            accessToken: this.config.xAccessToken!,
+            accessTokenSecret: this.config.xAccessSecret!,
+          },
+        });
+
+    const payload: Record<string, unknown> = { text };
+    if (replyToTweetId) {
+      payload.reply = { in_reply_to_tweet_id: replyToTweetId };
+    }
+
+    return fetch(X_TWEETS_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  private async fetchAuthedGet(url: string): Promise<Response> {
+    const doFetch = () =>
+      fetch(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${this.accessToken}`,
+        },
+      });
+
+    let res = await doFetch();
+    if (res.status === 401 && this.canRefreshOAuth2()) {
+      const refreshed = await this.refreshOAuth2Token();
+      if (refreshed) {
+        res = await doFetch();
+      }
+    }
+    return res;
+  }
+
+  async getAuthenticatedUser(): Promise<{ id: string; username: string } | null> {
+    if (!this.accessToken || this.config.dryRun) return null;
+    const res = await this.fetchAuthedGet(X_USERS_ME_URL);
+    if (!res.ok) return null;
+    const json = (await res.json()) as { data?: { id: string; username: string } };
+    return json.data ?? null;
+  }
+
+  async getRecentMentions(userId: string, sinceId?: string): Promise<XMention[]> {
+    if (!this.accessToken || this.config.dryRun) return [];
+    const params = new URLSearchParams({
+      max_results: '10',
+      'tweet.fields': 'author_id,created_at,conversation_id',
+    });
+    if (sinceId) params.set('since_id', sinceId);
+    const url = `https://api.x.com/2/users/${encodeURIComponent(userId)}/mentions?${params.toString()}`;
+    const res = await this.fetchAuthedGet(url);
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      data?: Array<{
+        id: string;
+        text: string;
+        author_id: string;
+        conversation_id?: string;
+        created_at?: string;
+      }>;
+    };
+    return (json.data ?? []).map((t) => ({
+      id: t.id,
+      text: t.text,
+      authorId: t.author_id,
+      conversationId: t.conversation_id,
+      createdAt: t.created_at,
+    }));
+  }
+
   async postTweet(
     rawText: string,
     ledger: BudgetLedger,
-    now: Date = new Date()
+    now: Date = new Date(),
+    options?: { replyToTweetId?: string }
   ): Promise<XPostResult> {
     const text = clampTweetText(rawText);
     const guard = this.rateGuard.canPost(ledger, now);
@@ -77,27 +252,13 @@ export class XClient {
       };
     }
 
-    const authHeader = this.config.xOAuth2AccessToken
-      ? `Bearer ${this.config.xOAuth2AccessToken}`
-      : buildOAuth1Header({
-          method: 'POST',
-          url: X_TWEETS_URL,
-          credentials: {
-            consumerKey: this.config.xApiKey!,
-            consumerSecret: this.config.xApiSecret!,
-            accessToken: this.config.xAccessToken!,
-            accessTokenSecret: this.config.xAccessSecret!,
-          },
-        });
-
-    const res = await fetch(X_TWEETS_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: authHeader,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ text }),
-    });
+    let res = await this.sendTweetRequest(text, options?.replyToTweetId);
+    if (res.status === 401 && this.canRefreshOAuth2()) {
+      const refreshed = await this.refreshOAuth2Token();
+      if (refreshed) {
+        res = await this.sendTweetRequest(text, options?.replyToTweetId);
+      }
+    }
 
     if (!res.ok) {
       const errBody = await res.text();
