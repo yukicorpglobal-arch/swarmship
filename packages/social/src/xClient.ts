@@ -21,6 +21,14 @@ export interface XMention {
   createdAt?: string;
 }
 
+export interface XDirectMessage {
+  id: string;
+  text: string;
+  senderId: string;
+  conversationId: string;
+  createdAt?: string;
+}
+
 export interface XPostResult {
   ok: boolean;
   dryRun: boolean;
@@ -97,7 +105,27 @@ export class XClient {
     }
   }
 
+  private reloadTokensFromEnv(): void {
+    try {
+      const envPath = resolve(process.cwd(), '.env');
+      if (!existsSync(envPath)) return;
+      const content = readFileSync(envPath, 'utf8');
+      const acc = content.match(/^X_OAUTH2_ACCESS_TOKEN=(.*)$/m)?.[1]?.trim();
+      const ref = content.match(/^X_OAUTH2_REFRESH_TOKEN=(.*)$/m)?.[1]?.trim();
+      if (acc) this.accessToken = acc;
+      if (ref) this.refreshToken = ref;
+    } catch {
+      // Non-fatal
+    }
+  }
+
   async refreshOAuth2Token(): Promise<boolean> {
+    const prevAccess = this.accessToken;
+    this.reloadTokensFromEnv();
+    // If another live process already refreshed .env, reuse the new access token first
+    if (this.accessToken && this.accessToken !== prevAccess) {
+      return true;
+    }
     if (!this.canRefreshOAuth2()) return false;
     const body = new URLSearchParams({
       grant_type: 'refresh_token',
@@ -217,6 +245,80 @@ export class XClient {
       conversationId: t.conversation_id,
       createdAt: t.created_at,
     }));
+  }
+
+  async getRecentDirectMessages(maxResults = 20): Promise<{
+    ok: boolean;
+    status: number;
+    messages: XDirectMessage[];
+    error?: string;
+  }> {
+    if (!this.accessToken) {
+      return { ok: false, status: 401, messages: [], error: 'Missing OAuth 2.0 access token' };
+    }
+    const params = new URLSearchParams({
+      event_types: 'MessageCreate',
+      'dm_event.fields': 'id,text,sender_id,dm_conversation_id,created_at',
+      max_results: String(Math.min(100, Math.max(1, maxResults))),
+    });
+    const url = `https://api.x.com/2/dm_events?${params.toString()}`;
+    const res = await this.fetchAuthedGet(url);
+    if (!res.ok) {
+      const errBody = await res.text();
+      return { ok: false, status: res.status, messages: [], error: errBody };
+    }
+    const json = (await res.json()) as {
+      data?: Array<{
+        id: string;
+        text?: string;
+        sender_id?: string;
+        dm_conversation_id?: string;
+        created_at?: string;
+      }>;
+    };
+    const messages: XDirectMessage[] = (json.data ?? [])
+      .filter((d) => d.id && d.sender_id && d.dm_conversation_id)
+      .map((d) => ({
+        id: d.id,
+        text: d.text ?? '',
+        senderId: d.sender_id!,
+        conversationId: d.dm_conversation_id!,
+        createdAt: d.created_at,
+      }));
+    return { ok: true, status: res.status, messages };
+  }
+
+  async sendDirectMessage(
+    conversationId: string,
+    text: string
+  ): Promise<{ ok: boolean; status: number; eventId?: string; error?: string }> {
+    if (!this.accessToken) {
+      return { ok: false, status: 401, error: 'Missing OAuth 2.0 access token' };
+    }
+    const url = `https://api.x.com/2/dm_conversations/${encodeURIComponent(conversationId)}/messages`;
+    const sendOnce = () =>
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text }),
+      });
+
+    let res = await sendOnce();
+    if (res.status === 401 && this.canRefreshOAuth2()) {
+      const refreshed = await this.refreshOAuth2Token();
+      if (refreshed) {
+        res = await sendOnce();
+      }
+    }
+    if (!res.ok) {
+      const errBody = await res.text();
+      return { ok: false, status: res.status, error: errBody };
+    }
+    const json = (await res.json()) as { data?: { dm_event_id?: string } };
+    return { ok: true, status: res.status, eventId: json.data?.dm_event_id };
   }
 
   async postTweet(

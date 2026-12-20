@@ -11,6 +11,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { Connection, PublicKey } from '@solana/web3.js';
 import { loadConfig, parseDotEnv, StateStore } from '@swarmship/core';
 import { LlmClient } from '@swarmship/agents';
 
@@ -23,6 +24,9 @@ const GITHUB_URL = 'https://github.com/yukicorpglobal-arch/swarmship';
 const X_URL = 'https://x.com/yukicorptek';
 const OFFICIAL_TG_URL = 'https://t.me/+IA4TWgXBIcBhNmNh';
 const PRIMARY_GROUP_ID = -1006007912797;
+const DEXSCREENER_YUKI = `https://dexscreener.com/solana/${YUKI_CA}`;
+const BUY_POLL_INTERVAL_MS = 20_000;
+const MIN_BUY_SOL = 0.005;
 
 const CAPTCHA_EMOJIS = ['🚀', '❄️', '🦊', '⚡', '🛡️', '💎'];
 const CAPTCHA_TIMEOUT_MS = 120_000;
@@ -92,12 +96,19 @@ export async function tgSendPhoto(
   token: string,
   chatId: number,
   photoPath: string,
-  caption: string
+  caption: string,
+  options?: { parseMode?: 'HTML'; replyMarkup?: Record<string, unknown> }
 ): Promise<{ message_id: number } | null> {
   if (!existsSync(photoPath)) return null;
   const form = new FormData();
   form.append('chat_id', String(chatId));
   form.append('caption', caption);
+  if (options?.parseMode) {
+    form.append('parse_mode', options.parseMode);
+  }
+  if (options?.replyMarkup) {
+    form.append('reply_markup', JSON.stringify(options.replyMarkup));
+  }
   const bytes = new Uint8Array(readFileSync(photoPath));
   form.append('photo', new Blob([bytes], { type: 'image/png' }), 'yukicorp-logo.png');
 
@@ -109,6 +120,201 @@ export async function tgSendPhoto(
   if (!res.ok) return null;
   const json = (await res.json()) as { ok: boolean; result?: { message_id: number } };
   return json.ok ? (json.result ?? null) : null;
+}
+
+interface MarketSnapshot {
+  marketCapUsd: number | null;
+  priceUsd: number | null;
+  solPriceUsd: number | null;
+}
+
+async function fetchYukiMarketSnapshot(): Promise<MarketSnapshot> {
+  let marketCapUsd: number | null = null;
+  let priceUsd: number | null = null;
+  let solPriceUsd: number | null = null;
+  try {
+    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${YUKI_CA}`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        pairs?: Array<{ marketCap?: number; fdv?: number; priceUsd?: string; priceNative?: string }>;
+      };
+      const pair = json.pairs?.[0];
+      if (pair) {
+        marketCapUsd = pair.marketCap ?? pair.fdv ?? null;
+        priceUsd = pair.priceUsd ? Number(pair.priceUsd) : null;
+        if (priceUsd && pair.priceNative && Number(pair.priceNative) > 0) {
+          solPriceUsd = priceUsd / Number(pair.priceNative);
+        }
+      }
+    }
+  } catch {
+    // Graceful fallback if DexScreener hasn't indexed yet
+  }
+  return { marketCapUsd, priceUsd, solPriceUsd };
+}
+
+function formatCompactUsd(val: number): string {
+  if (val >= 1_000_000) return `$${(val / 1_000_000).toFixed(2)}M`;
+  if (val >= 1_000) return `$${(val / 1_000).toFixed(2)}K`;
+  return `$${val.toFixed(2)}`;
+}
+
+function shortAddr(addr: string): string {
+  return addr.length > 10 ? `${addr.slice(0, 4)}...${addr.slice(-4)}` : addr;
+}
+
+async function postBuyAlert(
+  token: string,
+  chatId: number,
+  params: {
+    buyer: string;
+    solSpent: number;
+    yukiBought: number;
+    signature: string;
+    isTest?: boolean;
+  }
+): Promise<void> {
+  const market = await fetchYukiMarketSnapshot();
+  const usdSpent = market.solPriceUsd ? params.solSpent * market.solPriceUsd : null;
+  const snowCount = Math.max(3, Math.min(24, Math.round(params.solSpent / 0.05) || 3));
+  const emojiBar = '❄️'.repeat(snowCount);
+
+  const lines = [
+    params.isTest ? '🟢 <b>NEW $YUKI BUY! (TEST ALERT)</b> ❄️🚀' : '🟢 <b>NEW $YUKI BUY!</b> ❄️🚀',
+    '',
+    emojiBar,
+    '',
+    `💰 <b>Spent:</b> ${params.solSpent.toFixed(4)} SOL${usdSpent ? ` ($${usdSpent.toFixed(2)})` : ''}`,
+    `🪙 <b>Got:</b> ${Math.round(params.yukiBought).toLocaleString('en-US')} $YUKI`,
+    `👤 <b>Buyer:</b> <a href="https://solscan.io/account/${params.buyer}">${shortAddr(params.buyer)}</a>`,
+  ];
+  if (market.marketCapUsd) {
+    lines.push(`📊 <b>Market Cap:</b> ${formatCompactUsd(market.marketCapUsd)}`);
+  }
+  lines.push(`🔗 <b>Tx:</b> <a href="https://solscan.io/tx/${params.signature}">View on Solscan</a>`);
+  lines.push('');
+  lines.push('<i>YUKI CORP · 6 Open-Source AI Agents · 70/20/10 Fee Split · DEX Paid After Bonding</i>');
+
+  const caption = lines.join('\n');
+  const replyMarkup = {
+    inline_keyboard: [
+      [
+        { text: 'Buy $YUKI on Pump.fun 🚀', url: PUMP_YUKI },
+        { text: 'DexScreener 📈', url: DEXSCREENER_YUKI },
+      ],
+    ],
+  };
+
+  const logoPath = resolve(process.cwd(), 'assets', 'yukicorp-logo.png');
+  const sent = await tgSendPhoto(token, chatId, logoPath, caption, {
+    parseMode: 'HTML',
+    replyMarkup,
+  });
+  if (!sent) {
+    await tgCall(token, 'sendMessage', {
+      chat_id: chatId,
+      text: caption,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: replyMarkup,
+    });
+  }
+}
+
+function startBuyBotWatcher(token: string, rpcUrl: string, chatId: number): () => void {
+  const connection = new Connection(rpcUrl, 'confirmed');
+  const yukiMint = new PublicKey(YUKI_CA);
+  const seen = new Set<string>();
+  let initialized = false;
+  let polling = false;
+
+  const tick = async () => {
+    if (polling) return;
+    polling = true;
+    try {
+      const sigs = await connection.getSignaturesForAddress(yukiMint, { limit: 10 });
+      if (!initialized) {
+        for (const s of sigs) seen.add(s.signature);
+        initialized = true;
+        console.log(`[BuyBot] Watching $YUKI (${YUKI_CA}) every ${BUY_POLL_INTERVAL_MS / 1000}s (seeded ${seen.size} txs).`);
+        return;
+      }
+
+      const fresh = sigs.filter((s) => !s.err && !seen.has(s.signature)).reverse();
+      for (const item of fresh) {
+        seen.add(item.signature);
+        if (seen.size > 300) {
+          const oldest = seen.values().next().value;
+          if (oldest) seen.delete(oldest);
+        }
+
+        let tx;
+        try {
+          tx = await connection.getParsedTransaction(item.signature, {
+            maxSupportedTransactionVersion: 1,
+          });
+        } catch {
+          continue;
+        }
+        if (!tx?.meta || tx.meta.err) continue;
+
+        // Calculate net $YUKI token change per owner
+        const preMap = new Map<string, number>();
+        for (const b of tx.meta.preTokenBalances ?? []) {
+          if (b.mint === YUKI_CA && b.owner) {
+            preMap.set(b.owner, (preMap.get(b.owner) ?? 0) + (b.uiTokenAmount.uiAmount ?? 0));
+          }
+        }
+        const postMap = new Map<string, number>();
+        for (const b of tx.meta.postTokenBalances ?? []) {
+          if (b.mint === YUKI_CA && b.owner) {
+            postMap.set(b.owner, (postMap.get(b.owner) ?? 0) + (b.uiTokenAmount.uiAmount ?? 0));
+          }
+        }
+
+        let bestBuyer = '';
+        let bestYukiGain = 0;
+        for (const [owner, postAmt] of postMap.entries()) {
+          const delta = postAmt - (preMap.get(owner) ?? 0);
+          if (delta > bestYukiGain) {
+            bestYukiGain = delta;
+            bestBuyer = owner;
+          }
+        }
+        if (!bestBuyer || bestYukiGain <= 0) continue;
+
+        // Calculate net SOL spent by bestBuyer
+        const keys = tx.transaction.message.accountKeys;
+        const buyerIdx = keys.findIndex((k) => k.pubkey.toBase58() === bestBuyer);
+        if (buyerIdx < 0) continue;
+        const preLamports = tx.meta.preBalances[buyerIdx] ?? 0;
+        const postLamports = tx.meta.postBalances[buyerIdx] ?? 0;
+        const solSpent = (preLamports - postLamports) / 1e9;
+
+        if (solSpent < MIN_BUY_SOL) continue;
+
+        console.log(
+          `[BuyBot] Detected $YUKI BUY! ${bestBuyer} spent ${solSpent.toFixed(4)} SOL for ${Math.round(bestYukiGain)} $YUKI (${item.signature})`
+        );
+        await postBuyAlert(token, chatId, {
+          buyer: bestBuyer,
+          solSpent,
+          yukiBought: bestYukiGain,
+          signature: item.signature,
+        });
+      }
+    } catch (err) {
+      console.error('[BuyBot] Poll error:', err instanceof Error ? err.message : err);
+    } finally {
+      polling = false;
+    }
+  };
+
+  void tick();
+  const interval = setInterval(() => void tick(), BUY_POLL_INTERVAL_MS);
+  return () => clearInterval(interval);
 }
 
 async function isChatAdmin(
@@ -180,7 +386,9 @@ async function main(): Promise<void> {
   }
   const botUsername = (me.username ?? 'YukiCorpSolBot').toLowerCase();
   console.log(`=== Telegram AI Agent LIVE as @${me.username} (id=${me.id}) ===`);
-  console.log('Features: Human Captcha (2m), Anti-Scam Shield, Auto X-to-TG Mirroring, Gemini English AI.');
+  console.log('Features: Human Captcha (2m), Anti-Scam Shield, Auto X-to-TG Mirroring, Native $YUKI Buy Bot, Gemini English AI.');
+
+  const stopBuyBot = startBuyBotWatcher(token, config.solanaRpcUrl, PRIMARY_GROUP_ID);
 
   let offset = 0;
   let running = true;
@@ -190,6 +398,7 @@ async function main(): Promise<void> {
 
   const shutdown = () => {
     running = false;
+    stopBuyBot();
     for (const p of pendingCaptchas.values()) clearTimeout(p.timer);
     console.log('Telegram AI Agent stopping...');
     process.exit(0);
@@ -443,6 +652,19 @@ async function main(): Promise<void> {
           const admin = !isGroup || (await isChatAdmin(token, chatId, msg));
           if (admin) {
             await postOfficialPinnedBanner(chatId);
+          }
+          continue;
+        }
+        if (lower.startsWith('/testbuy')) {
+          const admin = !isGroup || (await isChatAdmin(token, chatId, msg));
+          if (admin) {
+            await postBuyAlert(token, chatId, {
+              buyer: 'AWboMT5AVm5gVAXngjsk5ECWFKxLo82YFzuajTi1XhNj',
+              solSpent: 0.25,
+              yukiBought: 8_500_000,
+              signature: '4oAeDWtNuBpU37vu3wRzwLVsuGWYMRHuNiZ77Z2eomEXTG3b2M4Q2tMV6gqfUWq9h2mLMMjMoWAz6y2gJfSP8aKr',
+              isTest: true,
+            });
           }
           continue;
         }

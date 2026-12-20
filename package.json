@@ -22,6 +22,7 @@
     "launch:themed": "node --import tsx apps/dashboard/src/cli.ts launch-themed",
     "daemon": "node --import tsx apps/dashboard/src/cli.ts daemon",
     "x:campaign": "node --import tsx scripts/x-campaign.ts",
+    "x:dm": "node --import tsx scripts/x-dm-responder.ts",
     "telegram:bot": "node --import tsx scripts/telegram-agent.ts",
     "treasury:check": "node --import tsx apps/dashboard/src/cli.ts treasury",
     "status": "node --import tsx apps/dashboard/src/cli.ts status",
