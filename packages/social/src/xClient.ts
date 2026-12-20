@@ -37,10 +37,11 @@ export class XClient {
 
   hasCredentials(): boolean {
     return Boolean(
-      this.config.xApiKey &&
-        this.config.xApiSecret &&
-        this.config.xAccessToken &&
-        this.config.xAccessSecret
+      this.config.xOAuth2AccessToken ||
+        (this.config.xApiKey &&
+          this.config.xApiSecret &&
+          this.config.xAccessToken &&
+          this.config.xAccessSecret)
     );
   }
 
@@ -76,16 +77,18 @@ export class XClient {
       };
     }
 
-    const authHeader = buildOAuth1Header({
-      method: 'POST',
-      url: X_TWEETS_URL,
-      credentials: {
-        consumerKey: this.config.xApiKey!,
-        consumerSecret: this.config.xApiSecret!,
-        accessToken: this.config.xAccessToken!,
-        accessTokenSecret: this.config.xAccessSecret!,
-      },
-    });
+    const authHeader = this.config.xOAuth2AccessToken
+      ? `Bearer ${this.config.xOAuth2AccessToken}`
+      : buildOAuth1Header({
+          method: 'POST',
+          url: X_TWEETS_URL,
+          credentials: {
+            consumerKey: this.config.xApiKey!,
+            consumerSecret: this.config.xApiSecret!,
+            accessToken: this.config.xAccessToken!,
+            accessTokenSecret: this.config.xAccessSecret!,
+          },
+        });
 
     const res = await fetch(X_TWEETS_URL, {
       method: 'POST',

@@ -41,6 +41,7 @@ export interface SwarmConfig {
   solanaRpcUrl: string;
   pumpPortalApiUrl: string;
   pinataJwt: string | null;
+  xOAuth2AccessToken: string | null;
   xApiKey: string | null;
   xApiSecret: string | null;
   xAccessToken: string | null;

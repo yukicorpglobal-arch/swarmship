@@ -125,6 +125,7 @@ export function loadConfig(
     pumpPortalApiUrl:
       optionalStr(source.PUMPPORTAL_API_URL) ?? 'https://pumpportal.fun/api/trade-local',
     pinataJwt: optionalStr(source.PINATA_JWT),
+    xOAuth2AccessToken: optionalStr(source.X_OAUTH2_ACCESS_TOKEN),
     xApiKey: optionalStr(source.X_API_KEY),
     xApiSecret: optionalStr(source.X_API_SECRET),
     xAccessToken: optionalStr(source.X_ACCESS_TOKEN),
@@ -236,7 +237,8 @@ export function toPublicConfig(config: SwarmConfig): PublicSwarmConfig {
     geminiImageModel: config.geminiImageModel,
     pinataConfigured: Boolean(config.pinataJwt),
     xConfigured: Boolean(
-      config.xApiKey && config.xApiSecret && config.xAccessToken && config.xAccessSecret
+      config.xOAuth2AccessToken ||
+        (config.xApiKey && config.xApiSecret && config.xAccessToken && config.xAccessSecret)
     ),
   };
 }

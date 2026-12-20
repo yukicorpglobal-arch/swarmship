@@ -16,7 +16,7 @@
     "typecheck": "tsc -b --pretty false",
     "build": "tsc -b --pretty false",
     "clean": "node -e \"const fs=require('fs'); for (const p of ['packages/core/dist','packages/solana/dist','packages/social/dist','packages/agents/dist','apps/dashboard/dist']) fs.rmSync(p,{recursive:true,force:true});\"",
-    "test": "node --import tsx --test packages/core/test/*.test.ts packages/solana/test/*.test.ts packages/agents/test/*.test.ts apps/dashboard/test/*.test.ts",
+    "test": "node --import tsx --test packages/core/test/*.test.ts packages/solana/test/*.test.ts packages/social/test/*.test.ts packages/agents/test/*.test.ts apps/dashboard/test/*.test.ts",
     "cycle:dry": "node --import tsx apps/dashboard/src/cli.ts cycle",
     "launch:mother": "node --import tsx apps/dashboard/src/cli.ts launch-mother",
     "daemon": "node --import tsx apps/dashboard/src/cli.ts daemon",

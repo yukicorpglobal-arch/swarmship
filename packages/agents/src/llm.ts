@@ -102,20 +102,56 @@ export class LlmClient {
     const currentLedger = this.store.getState().ledger;
     this.budgetGuard.assertCanSpend(currentLedger, request.estimatedCostUsd);
 
-    const interaction = await this.ai.interactions.create({
-      model: request.model,
-      system_instruction: request.systemInstruction,
-      input: request.prompt,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: request.schema,
-      },
-    });
+    const modelsToTry =
+      request.model !== this.config.geminiWorkerModel
+        ? [request.model, this.config.geminiWorkerModel]
+        : [request.model];
+
+    let lastError: unknown;
+    let interaction: Awaited<ReturnType<GoogleGenAI['interactions']['create']>> | null = null;
+    let actualModel = request.model;
+
+    for (const candidateModel of modelsToTry) {
+      const maxAttempts = candidateModel === this.config.geminiWorkerModel ? 2 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        try {
+          interaction = await this.ai.interactions.create(
+            {
+              model: candidateModel,
+              system_instruction: request.systemInstruction,
+              input: request.prompt,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: request.schema,
+              },
+            },
+            { timeout: 20_000 }
+          );
+          actualModel = candidateModel;
+          break;
+        } catch (err) {
+          lastError = err;
+          const msg = err instanceof Error ? err.message : String(err);
+          const isTransient = /\b(503|429|500|overloaded|high demand|timeout|aborted)\b/i.test(
+            msg
+          );
+          if (!isTransient) throw err;
+          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        }
+      }
+      if (interaction) break;
+    }
+
+    if (!interaction) {
+      throw lastError instanceof Error
+        ? lastError
+        : new Error(`Gemini request failed for ${request.model}: ${String(lastError)}`);
+    }
 
     const rawText = interaction.output_text;
     if (!rawText) {
-      throw new Error(`Gemini model ${request.model} returned empty output_text.`);
+      throw new Error(`Gemini model ${actualModel} returned empty output_text.`);
     }
 
     const parsed = JSON.parse(rawText) as T;
@@ -125,7 +161,7 @@ export class LlmClient {
 
     return {
       data: parsed,
-      modelUsed: request.model,
+      modelUsed: actualModel,
       estimatedCostUsd: request.estimatedCostUsd,
       usedMock: false,
     };
