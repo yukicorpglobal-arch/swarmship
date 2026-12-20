@@ -35,8 +35,10 @@ export class TreasuryAgent {
             dryRun: claimResult.dryRun,
             claimedSol: claimResult.claimedSol,
             devShareSol: claimResult.devShareSol,
+            holderRewardsSol: claimResult.holderRewardsSol,
             agentShareSol: claimResult.agentShareSol,
             signature: claimResult.signature,
+            devTransferSignature: claimResult.devTransferSignature,
           },
           ...draft.claims,
         ].slice(0, 100);
@@ -45,6 +47,9 @@ export class TreasuryAgent {
         );
         draft.treasury.totalDevShareSol = Number(
           (draft.treasury.totalDevShareSol + claimResult.devShareSol).toFixed(6)
+        );
+        draft.treasury.totalHolderRewardsSol = Number(
+          ((draft.treasury.totalHolderRewardsSol ?? 0) + claimResult.holderRewardsSol).toFixed(6)
         );
         draft.treasury.totalAgentShareSol = Number(
           (draft.treasury.totalAgentShareSol + claimResult.agentShareSol).toFixed(6)
@@ -56,7 +61,7 @@ export class TreasuryAgent {
         ? `Live balance: ${balanceCheck.balanceSol} SOL`
         : `RPC offline/unreachable (${balanceCheck.error ?? 'network unavailable'})`;
       const claimText = claimResult.claimed
-        ? `Claimed ${claimResult.claimedSol} SOL (${claimResult.devShareSol} dev / ${claimResult.agentShareSol} agent)`
+        ? `Claimed ${claimResult.claimedSol} SOL (${claimResult.devShareSol} FeeSciame / ${claimResult.holderRewardsSol} Holders / ${claimResult.agentShareSol} Sciame)`
         : claimResult.reason ?? 'No claim executed.';
 
       draft.treasury = {

@@ -1,4 +1,11 @@
-import { Keypair, VersionedTransaction } from '@solana/web3.js';
+import {
+  Keypair,
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  VersionedTransaction,
+} from '@solana/web3.js';
 import { randomUUID } from 'node:crypto';
 import type { ShipConcept, ShippedToken, SwarmConfig } from '@swarmship/core';
 import {
@@ -30,8 +37,10 @@ export interface ClaimCreatorFeesResult {
   reason?: string;
   claimedSol: number;
   devShareSol: number;
+  holderRewardsSol: number;
   agentShareSol: number;
   signature: string | null;
+  devTransferSignature?: string | null;
 }
 
 export class PumpGuardrailError extends Error {
@@ -92,6 +101,7 @@ export class PumpClient {
           pumpFunUrl: pumpFunCoinUrl(simulatedMint),
           feeSplit: {
             devBps: this.config.devFeeShareBps,
+            holderBps: this.config.holderRewardsBps,
             agentBps: this.config.agentFeeShareBps,
           },
         },
@@ -171,6 +181,7 @@ export class PumpClient {
         pumpFunUrl: pumpFunCoinUrl(mintAddress),
         feeSplit: {
           devBps: this.config.devFeeShareBps,
+          holderBps: this.config.holderRewardsBps,
           agentBps: this.config.agentFeeShareBps,
         },
       },
@@ -189,14 +200,17 @@ export class PumpClient {
         reason: `Claimable fees (${claimable.toFixed(4)} SOL) below FEE_CLAIM_MIN_SOL (${this.config.feeClaimMinSol} SOL). Skipping to save gas.`,
         claimedSol: 0,
         devShareSol: 0,
+        holderRewardsSol: 0,
         agentShareSol: 0,
         signature: null,
+        devTransferSignature: null,
       };
     }
 
     const split = computeFeeSplit(
       claimable,
       this.config.devFeeShareBps,
+      this.config.holderRewardsBps,
       this.config.agentFeeShareBps
     );
 
@@ -206,8 +220,10 @@ export class PumpClient {
         dryRun: true,
         claimedSol: claimable,
         devShareSol: split.devShareSol,
+        holderRewardsSol: split.holderRewardsSol,
         agentShareSol: split.agentShareSol,
         signature: `dryrun-claim-${randomUUID().replace(/-/g, '')}`,
+        devTransferSignature: `dryrun-devxfer-${randomUUID().replace(/-/g, '')}`,
       };
     }
 
@@ -243,13 +259,41 @@ export class PumpClient {
     });
     await connection.confirmTransaction(signature, 'confirmed');
 
+    // Automatically forward the 70% dev share directly on-chain to FeeSciame
+    let devTransferSignature: string | null = null;
+    if (this.config.devFeePublicKey && split.devShareSol > 0.001) {
+      const devPubkey = new PublicKey(this.config.devFeePublicKey);
+      const lamports = Math.floor(split.devShareSol * LAMPORTS_PER_SOL);
+      const { blockhash, lastValidBlockHeight } =
+        await connection.getLatestBlockhash('confirmed');
+      const xferTx = new Transaction({
+        feePayer: signer.publicKey,
+        blockhash,
+        lastValidBlockHeight,
+      }).add(
+        SystemProgram.transfer({
+          fromPubkey: signer.publicKey,
+          toPubkey: devPubkey,
+          lamports,
+        })
+      );
+      xferTx.sign(signer);
+      devTransferSignature = await connection.sendRawTransaction(xferTx.serialize(), {
+        skipPreflight: false,
+        maxRetries: 3,
+      });
+      await connection.confirmTransaction(devTransferSignature, 'confirmed');
+    }
+
     return {
       claimed: true,
       dryRun: false,
       claimedSol: claimable,
       devShareSol: split.devShareSol,
+      holderRewardsSol: split.holderRewardsSol,
       agentShareSol: split.agentShareSol,
       signature,
+      devTransferSignature,
     };
   }
 }

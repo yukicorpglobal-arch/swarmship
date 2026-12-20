@@ -56,7 +56,7 @@ describe('Dashboard HTTP server', () => {
         'AWboMT5AVm5gVAXngjsk5ECWFKxLo82YFzuajTi1XhNj'
       );
       assert.equal(statePayload.config.devFeeShareBps, 7000);
-      assert.equal(statePayload.config.agentFeeShareBps, 3000);
+      assert.equal(statePayload.config.agentFeeShareBps, 1000);
 
       const cycleRes = await fetch(`${base}/api/cycle/run`, { method: 'POST' });
       assert.equal(cycleRes.status, 200);

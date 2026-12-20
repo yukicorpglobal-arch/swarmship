@@ -25,7 +25,8 @@ describe('SwarmOrchestrator 6-agent pipeline', () => {
       assert.equal(cycle1.verdict?.approved, true);
       assert.ok(cycle1.deployedToken);
       assert.equal(cycle1.deployedToken?.feeSplit.devBps, 7000);
-      assert.equal(cycle1.deployedToken?.feeSplit.agentBps, 3000);
+      assert.equal(cycle1.deployedToken?.feeSplit.holderBps, 2000);
+      assert.equal(cycle1.deployedToken?.feeSplit.agentBps, 1000);
       assert.equal(cycle1.xPostResult?.ok, true);
       assert.equal(cycle1.xPostResult?.dryRun, true);
 

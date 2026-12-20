@@ -26,29 +26,43 @@ export class FeeSharingError extends Error {
 export function computeFeeSplit(
   amountSol: number,
   devBps: number,
+  holderBps: number,
   agentBps: number
-): { devShareSol: number; agentShareSol: number } {
-  if (devBps + agentBps !== 10000) {
-    throw new FeeSharingError(`Fee split BPS must sum to 10000 (got ${devBps + agentBps}).`);
+): { devShareSol: number; holderRewardsSol: number; agentShareSol: number } {
+  const total = devBps + holderBps + agentBps;
+  if (total !== 10000) {
+    throw new FeeSharingError(`Fee split BPS must sum to 10000 (got ${total}).`);
   }
   const safeAmount = Math.max(0, amountSol);
   const devShareSol = Number(((safeAmount * devBps) / 10000).toFixed(6));
-  const agentShareSol = Number((safeAmount - devShareSol).toFixed(6));
-  return { devShareSol, agentShareSol };
+  const holderRewardsSol = Number(((safeAmount * holderBps) / 10000).toFixed(6));
+  const agentShareSol = Number((safeAmount - devShareSol - holderRewardsSol).toFixed(6));
+  return { devShareSol, holderRewardsSol, agentShareSol };
 }
 
 export function buildFeeSharingSpec(
   config: Pick<
     SwarmConfig,
-    'agentPublicKey' | 'devFeePublicKey' | 'devFeeShareBps' | 'agentFeeShareBps' | 'dryRun'
+    | 'agentPublicKey'
+    | 'devFeePublicKey'
+    | 'devFeeShareBps'
+    | 'holderRewardsBps'
+    | 'agentFeeShareBps'
+    | 'dryRun'
   >
 ): FeeSharingSpec {
   assertValidPublicKey(config.agentPublicKey, 'SWARMSHIP_AGENT_PUBLIC_KEY');
 
-  const totalBps = config.devFeeShareBps + config.agentFeeShareBps;
-  if (config.devFeeShareBps < 0 || config.agentFeeShareBps < 0 || totalBps !== 10000) {
+  const totalBps =
+    config.devFeeShareBps + config.holderRewardsBps + config.agentFeeShareBps;
+  if (
+    config.devFeeShareBps < 0 ||
+    config.holderRewardsBps < 0 ||
+    config.agentFeeShareBps < 0 ||
+    totalBps !== 10000
+  ) {
     throw new FeeSharingError(
-      `Invalid fee sharing split: ${config.devFeeShareBps} + ${config.agentFeeShareBps} = ${totalBps} (expected 10000).`
+      `Invalid fee sharing split: ${config.devFeeShareBps} + ${config.holderRewardsBps} + ${config.agentFeeShareBps} = ${totalBps} (expected 10000).`
     );
   }
 
@@ -65,13 +79,14 @@ export function buildFeeSharingSpec(
     readyForMainnet = true;
   } else if (!config.dryRun) {
     throw new FeeSharingError(
-      'SWARMSHIP_DEV_FEE_PUBLIC_KEY is required in mainnet mode to configure on-chain 70/30 Creator Fee Sharing.'
+      'SWARMSHIP_DEV_FEE_PUBLIC_KEY is required in mainnet mode to configure automated 70/20/10 fee forwarding.'
     );
   } else {
     devAddress = 'PENDING_DEV_WALLET_CONFIG';
   }
 
   const devPercent = config.devFeeShareBps / 100;
+  const holderPercent = config.holderRewardsBps / 100;
   const agentPercent = config.agentFeeShareBps / 100;
 
   return {
@@ -80,13 +95,19 @@ export function buildFeeSharingSpec(
     totalBps,
     recipients: [
       {
-        label: 'Developer payout wallet',
+        label: 'FeeSciame (Developer payout wallet)',
         address: devAddress,
         bps: config.devFeeShareBps,
         percent: devPercent,
       },
       {
-        label: 'SwarmShip agent operational wallet',
+        label: 'Holder Rewards Reserve (distributed to $SSHIP holders >= 0.5 SOL)',
+        address: config.agentPublicKey,
+        bps: config.holderRewardsBps,
+        percent: holderPercent,
+      },
+      {
+        label: 'Sciame (Agent gas & AI operations)',
         address: config.agentPublicKey,
         bps: config.agentFeeShareBps,
         percent: agentPercent,
@@ -98,6 +119,6 @@ export function buildFeeSharingSpec(
       devWallet: readyForMainnet ? solscanAccountUrl(devAddress) : null,
     },
     readyForMainnet,
-    disclosure: `Creator fees split ${devPercent}% dev / ${agentPercent}% agent ops on-chain via Pump Fees (${PUMP_FEES_PROGRAM_ID}).`,
+    disclosure: `Creator fees split ${devPercent}% FeeSciame / ${holderPercent}% $SSHIP Holder Rewards / ${agentPercent}% Sciame ops (automated on claim).`,
   };
 }

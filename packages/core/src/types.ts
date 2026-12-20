@@ -22,6 +22,7 @@ export interface SwarmConfig {
   agentPrivateKey: string | null;
   devFeePublicKey: string | null;
   devFeeShareBps: number;
+  holderRewardsBps: number;
   agentFeeShareBps: number;
   maxChildLaunchesPerDay: number;
   minHoursBetweenLaunches: number;
@@ -66,6 +67,7 @@ export interface PublicSwarmConfig {
   agentPublicKey: string;
   devFeePublicKey: string | null;
   devFeeShareBps: number;
+  holderRewardsBps: number;
   agentFeeShareBps: number;
   maxChildLaunchesPerDay: number;
   minHoursBetweenLaunches: number;
@@ -162,6 +164,7 @@ export interface ShippedToken {
   pumpFunUrl: string;
   feeSplit: {
     devBps: number;
+    holderBps: number;
     agentBps: number;
   };
 }
@@ -172,8 +175,10 @@ export interface TreasuryClaimRecord {
   dryRun: boolean;
   claimedSol: number;
   devShareSol: number;
+  holderRewardsSol: number;
   agentShareSol: number;
   signature: string;
+  devTransferSignature?: string | null;
 }
 
 export interface TreasurySnapshot {
@@ -182,6 +187,7 @@ export interface TreasurySnapshot {
   claimableSol: number;
   totalClaimedSol: number;
   totalDevShareSol: number;
+  totalHolderRewardsSol: number;
   totalAgentShareSol: number;
   lastCheckedAt: string | null;
   lastClaimAt: string | null;

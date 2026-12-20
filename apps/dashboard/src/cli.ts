@@ -122,6 +122,63 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === 'launch-themed') {
+    const getArg = (prefix: string) =>
+      process.argv.find((a) => a.startsWith(prefix))?.slice(prefix.length);
+    const name = getArg('--name=') ?? 'Yukina Core';
+    const symbol = (getArg('--symbol=') ?? 'YUKINA').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    const description =
+      getArg('--desc=') ??
+      `${name} ($${symbol}) — YUKI CORP flagship AI navigator Ship, paired directly into the $SSHIP mother pool so liquidity and 70/30 creator fees stay unified. 100% open-source.`;
+    const force = process.argv.includes('--force');
+
+    const concept = {
+      name,
+      symbol,
+      description,
+      launchAngle: `YUKI CORP fleet expansion: ${name} (${symbol}) paired directly with $SSHIP.`,
+      rationale: 'User-directed YUKI CORP universe Ship consolidated into the $SSHIP quote pool.',
+      sourceSignalTitle: `YUKI CORP Theme: ${name}`,
+      mascotPrompt: `Minimalist futuristic cyber-navigator emblem for ${name} (${symbol}) by YUKI CORP, dark midnight navy background, glowing cyan and emerald accents, crisp vector icon, NO text.`,
+      mascotMimeType: 'image/svg+xml' as const,
+    };
+
+    const verdict = force
+      ? {
+          approved: true,
+          score: 95,
+          reasons: ['Explicit user-approved YUKI CORP themed launch.'],
+          modelUsed: 'manual:override',
+          evaluatedAt: new Date().toISOString(),
+        }
+      : await orchestrator.gatekeeper.run(concept);
+
+    const mascot = await orchestrator.llm.generateMascot({
+      name: concept.name,
+      symbol: concept.symbol,
+      prompt: concept.mascotPrompt,
+    });
+    const deployedToken = await orchestrator.shipyard.run(concept, mascot.buffer, verdict);
+    const xPostResult = await orchestrator.herald.run(deployedToken, verdict);
+    const treasury = await orchestrator.checkTreasury();
+
+    console.log(
+      JSON.stringify(
+        {
+          mode: config.dryRun ? 'DRY-RUN' : 'MAINNET',
+          quotePoolMotherMint: config.motherMint,
+          verdict,
+          deployedToken,
+          xPostResult,
+          treasury,
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
   if (command === 'status') {
     const state = orchestrator.store.getState();
     console.log(
@@ -150,7 +207,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.error(`Unknown command "${command}". Use: cycle | launch-mother | daemon | treasury | status`);
+  console.error(`Unknown command "${command}". Use: cycle | launch-mother | launch-themed | daemon | treasury | status`);
   process.exit(1);
 }
 

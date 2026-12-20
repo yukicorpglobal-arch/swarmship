@@ -26,7 +26,7 @@ describe('mother token launcher & autonomous scheduler', () => {
       assert.equal(res.token.quoteMint, null);
       assert.equal(res.token.symbol, 'SSHIP');
       assert.equal(res.token.dryRun, true);
-      assert.deepEqual(res.token.feeSplit, { devBps: 7000, agentBps: 3000 });
+      assert.deepEqual(res.token.feeSplit, { devBps: 7000, holderBps: 2000, agentBps: 1000 });
       assert.equal(res.feeSharingSpec.readyForMainnet, true);
       assert.equal(res.feeSharingSpec.recipients[0]?.address, PUB_DEV);
       assert.equal(orch.store.getState().shippedTokens.length, 1);

@@ -89,6 +89,7 @@ export function createInitialState(agentPublicKey: string, now: Date = new Date(
       claimableSol: 0,
       totalClaimedSol: 0,
       totalDevShareSol: 0,
+      totalHolderRewardsSol: 0,
       totalAgentShareSol: 0,
       lastCheckedAt: null,
       lastClaimAt: null,

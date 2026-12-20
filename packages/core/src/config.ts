@@ -85,8 +85,11 @@ export function loadConfig(
     agentPrivateKey: optionalStr(source.SWARMSHIP_AGENT_PRIVATE_KEY),
     devFeePublicKey: optionalStr(source.SWARMSHIP_DEV_FEE_PUBLIC_KEY),
     devFeeShareBps: Math.trunc(parseNum('DEV_FEE_SHARE_BPS', source.DEV_FEE_SHARE_BPS, 7000)),
+    holderRewardsBps: Math.trunc(
+      parseNum('HOLDER_REWARDS_BPS', source.HOLDER_REWARDS_BPS, 2000)
+    ),
     agentFeeShareBps: Math.trunc(
-      parseNum('AGENT_FEE_SHARE_BPS', source.AGENT_FEE_SHARE_BPS, 3000)
+      parseNum('AGENT_FEE_SHARE_BPS', source.AGENT_FEE_SHARE_BPS, 1000)
     ),
     maxChildLaunchesPerDay: Math.trunc(
       parseNum('MAX_CHILD_LAUNCHES_PER_DAY', source.MAX_CHILD_LAUNCHES_PER_DAY, 1)
@@ -147,12 +150,14 @@ export function loadConfig(
 }
 
 export function validateConfig(config: SwarmConfig): void {
-  if (config.devFeeShareBps < 0 || config.agentFeeShareBps < 0) {
+  if (config.devFeeShareBps < 0 || config.holderRewardsBps < 0 || config.agentFeeShareBps < 0) {
     throw new ConfigError('Fee share BPS values cannot be negative.');
   }
-  if (config.devFeeShareBps + config.agentFeeShareBps !== 10000) {
+  const totalFeeBps =
+    config.devFeeShareBps + config.holderRewardsBps + config.agentFeeShareBps;
+  if (totalFeeBps !== 10000) {
     throw new ConfigError(
-      `Fee share BPS must sum strictly to 10000 (got ${config.devFeeShareBps} + ${config.agentFeeShareBps} = ${config.devFeeShareBps + config.agentFeeShareBps}).`
+      `Fee share BPS must sum strictly to 10000 (got ${config.devFeeShareBps} + ${config.holderRewardsBps} + ${config.agentFeeShareBps} = ${totalFeeBps}).`
     );
   }
   if (config.maxChildLaunchesPerDay < 0 || config.maxChildLaunchesPerDay > 3) {
@@ -222,6 +227,7 @@ export function toPublicConfig(config: SwarmConfig): PublicSwarmConfig {
     agentPublicKey: config.agentPublicKey,
     devFeePublicKey: config.devFeePublicKey,
     devFeeShareBps: config.devFeeShareBps,
+    holderRewardsBps: config.holderRewardsBps,
     agentFeeShareBps: config.agentFeeShareBps,
     maxChildLaunchesPerDay: config.maxChildLaunchesPerDay,
     minHoursBetweenLaunches: config.minHoursBetweenLaunches,

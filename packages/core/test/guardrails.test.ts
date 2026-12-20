@@ -21,7 +21,8 @@ describe('core config & guardrails', () => {
     assert.equal(cfg.dryRun, true);
     assert.equal(cfg.tradingEnabled, false);
     assert.equal(cfg.devFeeShareBps, 7000);
-    assert.equal(cfg.agentFeeShareBps, 3000);
+    assert.equal(cfg.holderRewardsBps, 2000);
+    assert.equal(cfg.agentFeeShareBps, 1000);
     assert.equal(cfg.agentPublicKey, PUB_AGENT);
     assert.equal(cfg.maxChildLaunchesPerDay, 1);
     assert.equal(cfg.dailyAiBudgetUsd, 0.5);
@@ -92,7 +93,7 @@ describe('core config & guardrails', () => {
       launchedAt: '2026-12-20T12:00:00Z',
       solscanUrl: 'https://solscan.io/tx/dryrun-1',
       pumpFunUrl: 'https://pump.fun/coin/11111111111111111111111111111111',
-      feeSplit: { devBps: 7000, agentBps: 3000 },
+      feeSplit: { devBps: 7000, holderBps: 2000, agentBps: 1000 },
     };
     state.shippedTokens.push(token);
 

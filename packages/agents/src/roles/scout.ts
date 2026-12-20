@@ -4,11 +4,25 @@ import type { LlmClient } from '../llm.js';
 
 const CURATED_DRY_RUN_SIGNALS: Omit<TrendSignal, 'id' | 'fetchedAt'>[] = [
   {
+    title: 'YUKI CORP autonomous AI navigators: Yukina co-pilot & sovereign agent fleet on Solana',
+    source: 'yukicorp:lore',
+    summary:
+      'YUKI CORP builds real AI tools and autonomous agents; launching original character-driven AI fleet tokens (Yukina, cyber-angelic guardians with original names, Atelier Labs) paired directly into the $SSHIP pool.',
+    momentumScore: 88,
+  },
+  {
     title: 'Transparent fee-sharing agent launches gaining traction over opaque bundlers',
     source: 'curated:solana-meta',
     summary:
       'Traders increasingly reward open-source Solana launches with verifiable on-chain fee splits and strict anti-spam limits instead of rapid-fire token farms.',
     momentumScore: 84,
+  },
+  {
+    title: 'Sakura & cyber-navigator AI personas unifying builder culture with Solana pools',
+    source: 'yukicorp:lore',
+    summary:
+      'Original futuristic AI personas and open-source desktop workspaces resonate with Solana builders when every child launch funnels liquidity and fees back into one mother $SSHIP pool.',
+    momentumScore: 86,
   },
   {
     title: 'Open-source command centers replace black-box AI swarm hype',

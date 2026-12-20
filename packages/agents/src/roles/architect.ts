@@ -63,7 +63,7 @@ export class ArchitectAgent {
     }>({
       model: this.config.geminiWorkerModel,
       systemInstruction:
-        'You are Architect, the brand and creative agent of SwarmShip ($SSHIP). Design ONE original, memorable, honest child token ("Ship") concept inspired by the selected signal. Never promise financial returns, never imitate Anthropic or other real companies, keep ticker 3-6 uppercase letters.',
+        'You are Architect, the brand and creative agent of SwarmShip ($SSHIP) by YUKI CORP. Write STRICTLY in English. Design ONE original, memorable, honest child token ("Ship") concept inspired by the selected signal and the YUKI CORP universe (e.g., Yukina AI navigator, original cyber-angelic/guardian personas with fresh non-copyrighted names like Albina/Seraphina/Nyx, Sakura Atelier AI tools, or open-source Solana fleet tech). Every child token is paired directly with the mother $SSHIP pool so liquidity and creator fees consolidate into one shared pool. Never copy copyrighted anime names verbatim, never promise financial returns, keep ticker 3-6 uppercase letters.',
       prompt: `Signal: "${signal.title}" — ${signal.summary}\nExisting tickers to avoid: ${[...existingTickers].join(', ') || 'none'}.\nDesign a coherent SwarmShip child coin.`,
       schema: {
         type: 'object',

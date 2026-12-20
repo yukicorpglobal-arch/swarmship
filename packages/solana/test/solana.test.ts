@@ -46,12 +46,13 @@ describe('solana custody, fee sharing & pump client', () => {
     assert.throws(() => wm.loadSignerForMainnet(), /Public key lock triggered/);
   });
 
-  it('builds exact 7000/3000 BPS Pump Fees sharing spec', () => {
+  it('builds exact 7000/2000/1000 BPS automated fee sharing spec', () => {
     const cfg = loadConfig({
       SWARMSHIP_AGENT_PUBLIC_KEY: PUB_AGENT,
       SWARMSHIP_DEV_FEE_PUBLIC_KEY: PUB_DEV,
       DEV_FEE_SHARE_BPS: '7000',
-      AGENT_FEE_SHARE_BPS: '3000',
+      HOLDER_REWARDS_BPS: '2000',
+      AGENT_FEE_SHARE_BPS: '1000',
     });
     const spec = buildFeeSharingSpec(cfg);
     assert.equal(spec.programId, PUMP_FEES_PROGRAM_ID);
@@ -59,12 +60,14 @@ describe('solana custody, fee sharing & pump client', () => {
     assert.equal(spec.readyForMainnet, true);
     assert.equal(spec.recipients[0]?.bps, 7000);
     assert.equal(spec.recipients[0]?.address, PUB_DEV);
-    assert.equal(spec.recipients[1]?.bps, 3000);
-    assert.equal(spec.recipients[1]?.address, PUB_AGENT);
+    assert.equal(spec.recipients[1]?.bps, 2000);
+    assert.equal(spec.recipients[2]?.bps, 1000);
+    assert.equal(spec.recipients[2]?.address, PUB_AGENT);
 
-    const split = computeFeeSplit(0.1, 7000, 3000);
+    const split = computeFeeSplit(0.1, 7000, 2000, 1000);
     assert.equal(split.devShareSol, 0.07);
-    assert.equal(split.agentShareSol, 0.03);
+    assert.equal(split.holderRewardsSol, 0.02);
+    assert.equal(split.agentShareSol, 0.01);
   });
 
   it('enforces MAX_SOL_PER_LAUNCH and FEE_CLAIM_MIN_SOL threshold', async () => {
@@ -103,6 +106,7 @@ describe('solana custody, fee sharing & pump client', () => {
     assert.equal(claimed.claimed, true);
     assert.equal(claimed.dryRun, true);
     assert.equal(claimed.devShareSol, 0.042);
-    assert.equal(claimed.agentShareSol, 0.018);
+    assert.equal(claimed.holderRewardsSol, 0.012);
+    assert.equal(claimed.agentShareSol, 0.006);
   });
 });
