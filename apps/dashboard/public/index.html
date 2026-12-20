@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SwarmShip ($SSHIP) — Live Command Center</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0e1526;
+      --surface-2: #131d33;
+      --border: #1e2d4f;
+      --text: #e8eefc;
+      --muted: #8ea0c4;
+      --accent: #38bdf8;
+      --accent-2: #22d3ee;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background:
+        radial-gradient(circle at 12% 0%, rgba(56,189,248,0.12), transparent 36%),
+        radial-gradient(circle at 88% 4%, rgba(52,211,153,0.10), transparent 34%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .logo {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0ea5e9, #10b981);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      color: #07111e;
+      box-shadow: 0 8px 24px rgba(14,165,233,0.28);
+    }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    .subtitle { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+    .header-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-family: var(--mono);
+    }
+    .badge.dry { color: var(--ok); border-color: rgba(52,211,153,0.45); background: rgba(52,211,153,0.08); }
+    .badge.live { color: var(--warn); border-color: rgba(251,191,36,0.45); background: rgba(251,191,36,0.1); }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+    button:hover { border-color: var(--accent); transform: translateY(-1px); }
+    button:disabled { opacity: 0.55; cursor: wait; transform: none; }
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #0891b2);
+      border-color: #38bdf8;
+    }
+    .grid-top {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin: 22px 0;
+    }
+    .card {
+      background: linear-gradient(180deg, var(--surface), rgba(14,21,38,0.88));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .metric-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .metric-value { font-size: 24px; font-weight: 700; margin-top: 6px; font-family: var(--mono); }
+    .metric-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .split-bar {
+      display: flex;
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 12px 0 8px;
+      background: #1b2847;
+    }
+    .split-dev { background: linear-gradient(90deg, #38bdf8, #0ea5e9); }
+    .split-agent { background: linear-gradient(90deg, #34d399, #10b981); }
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 24px 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .agents-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 12px;
+    }
+    .agent-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .agent-name { font-weight: 700; font-size: 15px; }
+    .pill {
+      font-size: 10px;
+      text-transform: uppercase;
+      font-family: var(--mono);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+    .pill.idle { background: #1e293b; color: #94a3b8; }
+    .pill.running { background: rgba(56,189,248,0.16); color: #7dd3fc; }
+    .pill.ok { background: rgba(52,211,153,0.15); color: #6ee7b7; }
+    .pill.blocked { background: rgba(251,191,36,0.16); color: #fcd34d; }
+    .pill.error { background: rgba(248,113,113,0.18); color: #fca5a5; }
+    .agent-summary { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+    .agent-msg { font-size: 12px; font-family: var(--mono); color: #cbd5e1; word-break: break-word; }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      margin-top: 18px;
+    }
+    @media (max-width: 920px) { .two-col { grid-template-columns: 1fr; } }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .token-row, .event-row {
+      border-top: 1px solid rgba(30,45,79,0.75);
+      padding: 10px 0;
+    }
+    .token-row:first-child, .event-row:first-child { border-top: none; padding-top: 2px; }
+    .event-meta { display: flex; gap: 8px; font-size: 11px; color: var(--muted); font-family: var(--mono); margin-bottom: 3px; }
+    .event-text { font-size: 13px; line-height: 1.4; }
+    .lvl-success { color: var(--ok); }
+    .lvl-warn { color: var(--warn); }
+    .lvl-error { color: var(--bad); }
+    .lvl-info { color: var(--accent); }
+    .wallet-box {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+    }
+    .feed { max-height: 440px; overflow-y: auto; padding-right: 4px; }
+    .empty { color: var(--muted); font-size: 13px; font-style: italic; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">SS</div>
+        <div>
+          <h1>SwarmShip Command Center</h1>
+          <p class="subtitle">6 real specialized agents · Anti-spam guardrails · Transparent 70/30 Creator Fee Sharing</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="modeBadge" class="badge dry">LOADING…</span>
+        <span id="sseBadge" class="badge">SSE: CONNECTING</span>
+        <button id="btnTreasury">Check Treasury Balance</button>
+        <button id="btnCycle" class="primary">Run Dry-Run Cycle</button>
+      </div>
+    </header>
+
+    <div class="grid-top">
+      <div class="card">
+        <div class="metric-label">Total Project Budget</div>
+        <div class="metric-value" id="metricBudget">€50</div>
+        <div class="metric-sub" id="metricAiSpend">AI today: $0.000 / $0.50 cap</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Child Launches Today</div>
+        <div class="metric-value" id="metricLaunches">0 / 1</div>
+        <div class="metric-sub" id="metricCooldown">Cooldown: 18h · Max 0.05 SOL/launch</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">X Free Tier Usage</div>
+        <div class="metric-value" id="metricXPosts">0 / 6</div>
+        <div class="metric-sub" id="metricXMonth">This month: 0 / 450</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Operational SOL Balance</div>
+        <div class="metric-value" id="metricBalance">—</div>
+        <div class="metric-sub" id="metricClaimMin">Claim threshold: ≥ 0.05 SOL</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="wallet-box">
+        <div>
+          <div class="metric-label">Dedicated Agent Wallet &amp; 70/30 On-Chain Split</div>
+          <div class="mono" style="margin-top:6px;">
+            <a id="agentWalletLink" target="_blank" rel="noopener">AWboMT5AVm5gVAXngjsk5ECWFKxLo82YFzuajTi1XhNj</a>
+          </div>
+          <div class="metric-sub" id="devWalletLine">Dev payout wallet (70%): not set in .env yet</div>
+        </div>
+        <div style="text-align:right;">
+          <div class="metric-label">Pump Fees Program</div>
+          <div class="mono" style="margin-top:6px;">
+            <a id="feeProgramLink" target="_blank" rel="noopener">pfeecUb2rBoZQddahu8RPgtLKvmjSLKCJ3oWgDF347d</a>
+          </div>
+        </div>
+      </div>
+      <div class="split-bar">
+        <div id="splitDevBar" class="split-dev" style="width:70%"></div>
+        <div id="splitAgentBar" class="split-agent" style="width:30%"></div>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:12px;" class="mono">
+        <span id="splitDevLabel">70% Dev payout (7000 BPS) · Total claimed: 0 SOL</span>
+        <span id="splitAgentLabel">30% Agent ops (3000 BPS) · Total claimed: 0 SOL</span>
+      </div>
+    </div>
+
+    <div class="section-title">
+      <span>The 6 Real Agents</span>
+      <span class="mono" id="cyclesMeta">Cycles completed: 0</span>
+    </div>
+    <div id="agentsGrid" class="agents-grid"></div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">
+          <span>Shipped Fleet ($SSHIP &amp; Approved Child Ships)</span>
+          <span class="mono" id="fleetCount">0 tokens</span>
+        </div>
+        <div id="fleetList" class="empty">No tokens launched yet. Click "Run Dry-Run Cycle" to test the full 6-agent pipeline at $0 cost.</div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">
+          <span>Live Activity Stream</span>
+          <span class="mono" id="eventCount">0 events</span>
+        </div>
+        <div id="eventFeed" class="feed empty">Waiting for agent activity…</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const els = {
+      modeBadge: document.getElementById('modeBadge'),
+      sseBadge: document.getElementById('sseBadge'),
+      btnCycle: document.getElementById('btnCycle'),
+      btnTreasury: document.getElementById('btnTreasury'),
+      metricBudget: document.getElementById('metricBudget'),
+      metricAiSpend: document.getElementById('metricAiSpend'),
+      metricLaunches: document.getElementById('metricLaunches'),
+      metricCooldown: document.getElementById('metricCooldown'),
+      metricXPosts: document.getElementById('metricXPosts'),
+      metricXMonth: document.getElementById('metricXMonth'),
+      metricBalance: document.getElementById('metricBalance'),
+      metricClaimMin: document.getElementById('metricClaimMin'),
+      agentWalletLink: document.getElementById('agentWalletLink'),
+      devWalletLine: document.getElementById('devWalletLine'),
+      feeProgramLink: document.getElementById('feeProgramLink'),
+      splitDevBar: document.getElementById('splitDevBar'),
+      splitAgentBar: document.getElementById('splitAgentBar'),
+      splitDevLabel: document.getElementById('splitDevLabel'),
+      splitAgentLabel: document.getElementById('splitAgentLabel'),
+      agentsGrid: document.getElementById('agentsGrid'),
+      cyclesMeta: document.getElementById('cyclesMeta'),
+      fleetCount: document.getElementById('fleetCount'),
+      fleetList: document.getElementById('fleetList'),
+      eventCount: document.getElementById('eventCount'),
+      eventFeed: document.getElementById('eventFeed'),
+    };
+
+    function escapeHtml(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function render(data) {
+      const { config, state, launchesToday, solscanAgentUrl, solscanFeeProgramUrl } = data;
+      const devPct = config.devFeeShareBps / 100;
+      const agentPct = config.agentFeeShareBps / 100;
+
+      els.modeBadge.textContent = config.dryRun ? 'DRY RUN SAFE MODE' : 'MAINNET ACTIVE';
+      els.modeBadge.className = 'badge ' + (config.dryRun ? 'dry' : 'live');
+      els.btnCycle.textContent = config.dryRun ? 'Run Dry-Run Cycle' : 'Run Mainnet Cycle';
+
+      els.metricBudget.textContent = `€${config.totalProjectBudgetEur}`;
+      els.metricAiSpend.textContent = `AI today: $${state.ledger.aiSpentUsd.toFixed(4)} / $${config.dailyAiBudgetUsd.toFixed(2)} cap (${config.geminiConfigured ? config.geminiWorkerModel : 'mock $0'})`;
+
+      els.metricLaunches.textContent = `${launchesToday} / ${config.maxChildLaunchesPerDay}`;
+      els.metricCooldown.textContent = `Cooldown: ${config.minHoursBetweenLaunches}h · Max ${config.maxSolPerLaunch} SOL/launch`;
+
+      els.metricXPosts.textContent = `${state.ledger.xPostsToday} / ${config.maxXPostsPerDay}`;
+      els.metricXMonth.textContent = `This month: ${state.ledger.xPostsThisMonth} / ${config.maxXPostsPerMonth}`;
+
+      els.metricBalance.textContent =
+        state.treasury.balanceSol !== null ? `${state.treasury.balanceSol} SOL` : '—';
+      els.metricClaimMin.textContent = state.treasury.rpcReachable
+        ? `Claim threshold: ≥ ${config.feeClaimMinSol} SOL · RPC OK`
+        : `Claim threshold: ≥ ${config.feeClaimMinSol} SOL`;
+
+      els.agentWalletLink.textContent = config.agentPublicKey;
+      els.agentWalletLink.href = solscanAgentUrl;
+      els.feeProgramLink.href = solscanFeeProgramUrl;
+      els.devWalletLine.textContent = config.devFeePublicKey
+        ? `Dev payout wallet (${devPct}%): ${config.devFeePublicKey}`
+        : `Dev payout wallet (${devPct}%): configure SWARMSHIP_DEV_FEE_PUBLIC_KEY in .env`;
+
+      els.splitDevBar.style.width = `${devPct}%`;
+      els.splitAgentBar.style.width = `${agentPct}%`;
+      els.splitDevLabel.textContent = `${devPct}% Dev payout (${config.devFeeShareBps} BPS) · Claimed: ${state.treasury.totalDevShareSol} SOL`;
+      els.splitAgentLabel.textContent = `${agentPct}% Agent ops (${config.agentFeeShareBps} BPS) · Claimed: ${state.treasury.totalAgentShareSol} SOL`;
+
+      els.cyclesMeta.textContent = `Cycles completed: ${state.cyclesCompleted}`;
+
+      const order = ['scout', 'architect', 'gatekeeper', 'shipyard', 'herald', 'treasury'];
+      els.agentsGrid.innerHTML = order
+        .map((role) => {
+          const a = state.agents[role];
+          if (!a) return '';
+          return `
+            <div class="card">
+              <div class="agent-head">
+                <span class="agent-name">${escapeHtml(a.displayName)}</span>
+                <span class="pill ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span>
+              </div>
+              <p class="agent-summary">${escapeHtml(a.summary)}</p>
+              <div class="agent-msg">${escapeHtml(a.lastMessage)}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      els.fleetCount.textContent = `${state.shippedTokens.length} token${state.shippedTokens.length === 1 ? '' : 's'}`;
+      if (state.shippedTokens.length === 0) {
+        els.fleetList.className = 'empty';
+        els.fleetList.textContent = 'No tokens launched yet. Click "Run Dry-Run Cycle" to test the full 6-agent pipeline at $0 cost.';
+      } else {
+        els.fleetList.className = '';
+        els.fleetList.innerHTML = state.shippedTokens
+          .map((t) => `
+            <div class="token-row">
+              <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
+                <strong>${escapeHtml(t.name)} <span class="mono">($${escapeHtml(t.symbol)})</span></strong>
+                <span class="pill ${t.dryRun ? 'idle' : 'ok'}">${t.dryRun ? 'DRY-RUN' : 'MAINNET'} · ${t.gatekeeperScore}/100</span>
+              </div>
+              <div class="metric-sub">${escapeHtml(t.description)}</div>
+              <div class="mono" style="margin-top:6px; color:#94a3b8;">
+                Mint: ${escapeHtml(t.mint.slice(0, 12))}…${escapeHtml(t.mint.slice(-6))} ·
+                Split: ${t.feeSplit.devBps / 100}/${t.feeSplit.agentBps / 100} ·
+                <a href="${escapeHtml(t.solscanUrl)}" target="_blank" rel="noopener">Solscan</a> ·
+                <a href="${escapeHtml(t.pumpFunUrl)}" target="_blank" rel="noopener">Pump.fun</a>
+              </div>
+            </div>
+          `)
+          .join('');
+      }
+
+      els.eventCount.textContent = `${state.recentEvents.length} events`;
+      if (state.recentEvents.length === 0) {
+        els.eventFeed.className = 'feed empty';
+        els.eventFeed.textContent = 'Waiting for agent activity…';
+      } else {
+        els.eventFeed.className = 'feed';
+        els.eventFeed.innerHTML = state.recentEvents
+          .map((ev) => {
+            const time = (ev.timestamp || '').slice(11, 19);
+            return `
+              <div class="event-row">
+                <div class="event-meta">
+                  <span>${escapeHtml(time)} UTC</span>
+                  <span class="lvl-${escapeHtml(ev.level)}">[${escapeHtml(ev.role)}]</span>
+                </div>
+                <div class="event-text">${escapeHtml(ev.message)}</div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+
+    async function loadState() {
+      const res = await fetch('/api/state');
+      const data = await res.json();
+      render(data);
+    }
+
+    els.btnCycle.addEventListener('click', async () => {
+      els.btnCycle.disabled = true;
+      try {
+        const res = await fetch('/api/cycle/run', { method: 'POST' });
+        const payload = await res.json();
+        if (payload.snapshot) render(payload.snapshot);
+      } finally {
+        els.btnCycle.disabled = false;
+      }
+    });
+
+    els.btnTreasury.addEventListener('click', async () => {
+      els.btnTreasury.disabled = true;
+      try {
+        const res = await fetch('/api/treasury/check', { method: 'POST' });
+        const payload = await res.json();
+        if (payload.snapshot) render(payload.snapshot);
+      } finally {
+        els.btnTreasury.disabled = false;
+      }
+    });
+
+    const sse = new EventSource('/api/events/stream');
+    sse.addEventListener('open', () => {
+      els.sseBadge.textContent = 'SSE: LIVE';
+      els.sseBadge.style.color = '#34d399';
+    });
+    sse.addEventListener('state-update', (ev) => {
+      try { render(JSON.parse(ev.data)); } catch {}
+    });
+    sse.addEventListener('error', () => {
+      els.sseBadge.textContent = 'SSE: RETRYING';
+      els.sseBadge.style.color = '#fbbf24';
+    });
+
+    loadState();
+  </script>
+</body>
+</html>

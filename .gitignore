@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+id.json
+keypair*.json
+
+# Runtime state & generated assets
+data/*.json
+data/*.jsonl
+data/assets/
+!data/.gitkeep
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

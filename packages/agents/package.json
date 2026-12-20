@@ -1,0 +1,23 @@
+{
+  "name": "@swarmship/agents",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "@swarmship/core": "0.1.0",
+    "@swarmship/social": "0.1.0",
+    "@swarmship/solana": "0.1.0"
+  },
+  "scripts": {
+    "build": "tsc -b"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@swarmship/dashboard",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/server.js",
+  "types": "./dist/server.d.ts",
+  "dependencies": {
+    "@swarmship/agents": "0.1.0",
+    "@swarmship/core": "0.1.0",
+    "@swarmship/social": "0.1.0",
+    "@swarmship/solana": "0.1.0"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "start": "node --import tsx src/server.ts"
+  }
+}

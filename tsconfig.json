@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/solana" },
+    { "path": "./packages/social" },
+    { "path": "./packages/agents" },
+    { "path": "./apps/dashboard" }
+  ]
+}

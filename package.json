@@ -1,0 +1,32 @@
+{
+  "name": "swarmship",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source 6-agent Solana & Pump.fun colony with hard anti-spam guardrails and transparent 70/30 Creator Fee Sharing.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -b --pretty false",
+    "build": "tsc -b --pretty false",
+    "clean": "node -e \"const fs=require('fs'); for (const p of ['packages/core/dist','packages/solana/dist','packages/social/dist','packages/agents/dist','apps/dashboard/dist']) fs.rmSync(p,{recursive:true,force:true});\"",
+    "test": "node --import tsx --test packages/core/test/*.test.ts packages/solana/test/*.test.ts packages/agents/test/*.test.ts apps/dashboard/test/*.test.ts",
+    "cycle:dry": "node --import tsx apps/dashboard/src/cli.ts cycle",
+    "launch:mother": "node --import tsx apps/dashboard/src/cli.ts launch-mother",
+    "daemon": "node --import tsx apps/dashboard/src/cli.ts daemon",
+    "treasury:check": "node --import tsx apps/dashboard/src/cli.ts treasury",
+    "status": "node --import tsx apps/dashboard/src/cli.ts status",
+    "dashboard": "node --import tsx apps/dashboard/src/server.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
