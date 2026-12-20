@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { loadConfig } from '@swarmship/core';
 import { SwarmOrchestrator, SwarmScheduler } from '@swarmship/agents';
 import { createDashboardServer } from './server.js';
@@ -140,7 +142,7 @@ async function main(): Promise<void> {
       rationale: 'User-directed YUKI CORP universe Ship consolidated into the $SSHIP quote pool.',
       sourceSignalTitle: `YUKI CORP Theme: ${name}`,
       mascotPrompt: `Minimalist futuristic cyber-navigator emblem for ${name} (${symbol}) by YUKI CORP, dark midnight navy background, glowing cyan and emerald accents, crisp vector icon, NO text.`,
-      mascotMimeType: 'image/svg+xml' as const,
+      mascotMimeType: 'image/svg+xml' as 'image/svg+xml' | 'image/png',
     };
 
     const verdict = force
@@ -153,12 +155,22 @@ async function main(): Promise<void> {
         }
       : await orchestrator.gatekeeper.run(concept);
 
-    const mascot = await orchestrator.llm.generateMascot({
-      name: concept.name,
-      symbol: concept.symbol,
-      prompt: concept.mascotPrompt,
-    });
-    const deployedToken = await orchestrator.shipyard.run(concept, mascot.buffer, verdict);
+    const logoArg = getArg('--logo=');
+    const logoPath = logoArg ? resolve(process.cwd(), logoArg) : null;
+    let imageBuffer: Buffer;
+    if (logoPath && existsSync(logoPath)) {
+      imageBuffer = readFileSync(logoPath);
+      concept.mascotMimeType = 'image/png';
+    } else {
+      const mascot = await orchestrator.llm.generateMascot({
+        name: concept.name,
+        symbol: concept.symbol,
+        prompt: concept.mascotPrompt,
+      });
+      imageBuffer = mascot.buffer;
+      concept.mascotMimeType = mascot.mimeType;
+    }
+    const deployedToken = await orchestrator.shipyard.run(concept, imageBuffer, verdict);
     const xPostResult = await orchestrator.herald.run(deployedToken, verdict);
     const treasury = await orchestrator.checkTreasury();
 

@@ -8,16 +8,20 @@
  *     intelligently via Gemini (capped at 12 replies/day to protect X credits).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { loadConfig, StateStore } from '@swarmship/core';
+import { join, resolve } from 'node:path';
+import { loadConfig, parseDotEnv, StateStore } from '@swarmship/core';
 import { LlmClient } from '@swarmship/agents';
 import { clampTweetText, XClient } from '@swarmship/social';
+import { tgCall, tgSendPhoto } from './telegram-agent.js';
 
 const MOTHER_MINT = '9v8EN3cPm625izS86nkQUtFuhWYiHD8LXXXLXXTmVEyH';
 const CHILD_GLASS_MINT = 'GgJTWjtSGqh5vXRpGV4bNxm9EChudirXYJD6o7b4TYDs';
+const CHILD_YUKI_MINT = '9LFdh4TDat9vFFosbrhVruoEnqsbyHN2QfPJk3g3Tx6s';
 const PUMP_SSHIP_URL = `https://pump.fun/coin/${MOTHER_MINT}`;
 const PUMP_GLASS_URL = `https://pump.fun/coin/${CHILD_GLASS_MINT}`;
+const PUMP_YUKI_URL = `https://pump.fun/coin/${CHILD_YUKI_MINT}`;
 const GITHUB_URL = 'https://github.com/yukicorpglobal-arch/swarmship';
+const TELEGRAM_URL = 'https://t.me/+IA4TWgXBIcBhNmNh';
 
 const MAX_REPLIES_PER_DAY = 12;
 const MENTION_POLL_INTERVAL_MS = 10 * 60_000;
@@ -46,33 +50,33 @@ const CAMPAIGN_SLOTS: CampaignSlot[] = [
   },
   {
     delayMinutesFromStart: 90,
-    topic: 'Transparent 70/30 Creator Fee Sharing on Pump.fun + DEX paid immediately after bonding curve graduation.',
-    fallbackText: `Zero hidden bundlers. Zero blind agent trading.\n\n$SSHIP is built around transparent 70/30 Creator Fee Sharing on Pump.fun, open-source local signing, and DEX paid immediately after bonding.\n\nCA: ${MOTHER_MINT}\n${PUMP_SSHIP_URL}`,
+    topic: 'MAJOR SPOTLIGHT on YukiCorp ($YUKI) — the official YUKI CORP ecosystem coin paired directly into the SwarmShip (SSHIP) pool, 70/20/10 fee split (20% holder rewards), 100% open-source, DEX paid after bonding.',
+    fallbackText: `Official YukiCorp ($YUKI) is LIVE on Pump.fun — paired directly into the SwarmShip (SSHIP) pool so all liquidity & 70/20/10 creator fees (20% holder rewards) stay unified. Built by YUKI CORP.\n\n${PUMP_YUKI_URL}\n${GITHUB_URL}`,
   },
   {
     delayMinutesFromStart: 120,
-    topic: 'Live micro-budget proof: SwarmShip runs on disciplined AI spend caps ($0.50/day max) and verifiable on-chain treasury.',
-    fallbackText: `Real numbers > hype.\n\nSwarmShip ($SSHIP) runs on a strict $0.50/day AI compute cap, 100% public GitHub CI (16/16 tests passing), and verifiable on-chain launches.\n\nCheck the code & fleet:\n${GITHUB_URL}`,
+    topic: 'Why YukiCorp ($YUKI) + SwarmShip (SSHIP) is different: real AI tools builder (YUKI CORP), 6 real specialized AI agents, 100% public GitHub code, strict anti-spam guardrails.',
+    fallbackText: `Real builders > anonymous farms.\n\nYukiCorp ($YUKI) anchors the YUKI CORP AI ecosystem on Solana — linked directly to the open-source SwarmShip (SSHIP) 6-agent colony.\n\nCA: ${CHILD_YUKI_MINT}\n${PUMP_YUKI_URL}`,
   },
   {
     delayMinutesFromStart: 180,
-    topic: 'How Gatekeeper protects holders from dilution: scores every idea, rejects low-craft concepts, enforces 18h cooldown.',
-    fallbackText: `Why most AI coin colonies die in 24h: launching a coin every 10 minutes destroys liquidity.\n\n$SSHIP's Gatekeeper agent blocks spam in code — max 1 curated Ship/day, 18h cooldown, zero dilution.\n${PUMP_SSHIP_URL}`,
+    topic: 'Unified pool mechanics: every trade on YukiCorp ($YUKI) and GLASS routes directly through the SwarmShip mother pool with 70/20/10 fee sharing (20% reserved for holder rewards).',
+    fallbackText: `One unified Solana pool. Every swap on YukiCorp ($YUKI) strengthens the SwarmShip (SSHIP) ecosystem with our transparent 70/20/10 model (20% reserved for holder rewards).\n\n${PUMP_YUKI_URL}\n${PUMP_SSHIP_URL}`,
   },
   {
     delayMinutesFromStart: 240,
-    topic: 'Post-bonding roadmap: DEX paid upon graduation, community voting before Gatekeeper approval, expanding the $SSHIP nested quote fleet.',
-    fallbackText: `SwarmShip ($SSHIP) roadmap:\n1) DEX paid immediately after bonding\n2) Transparent 70/30 creator fees fueling agent ops\n3) Community voting plugged directly into Gatekeeper\n\nOpen-source from day 1:\n${GITHUB_URL}`,
+    topic: 'Post-bonding roadmap for YukiCorp ($YUKI) and SwarmShip: DEX paid immediately after bonding, holder reward drops, and community voting inside Gatekeeper.',
+    fallbackText: `YukiCorp ($YUKI) + SwarmShip roadmap:\n1) DEX paid immediately after bonding\n2) 20% creator fee reserve for holder rewards\n3) Community voting plugged directly into Gatekeeper\n\nVerify every line:\n${GITHUB_URL}\n${PUMP_YUKI_URL}`,
   },
   {
     delayMinutesFromStart: 300,
-    topic: 'Open-source architecture highlight: TypeScript monorepo, local Solana tx signing (keys never leave host), live SSE Command Center.',
-    fallbackText: `Every $SSHIP launch is signed locally, simulated on Solana RPC before broadcast, and logged live in our open-source Command Center.\n\nVerify don't trust:\n${GITHUB_URL}\n${PUMP_SSHIP_URL}`,
+    topic: 'Open-source proof for YukiCorp ($YUKI): local Solana signing (keys never leave host), live SSE Command Center, verifiable Solscan transactions.',
+    fallbackText: `Don't trust black-box AI hype — inspect our code. YukiCorp ($YUKI) runs on open-source local Solana signing, live telemetry, and strict anti-spam limits.\n\n${PUMP_YUKI_URL}\n${GITHUB_URL}`,
   },
   {
     delayMinutesFromStart: 360,
-    topic: 'Day 1 fleet recap: $SSHIP mother token + $GLASS 1st curated child ship live, next Ship eligible after 18h cooldown, DEX paid on bonding.',
-    fallbackText: `SwarmShip ($SSHIP) Day 1 recap:\n• $SSHIP mother coin live (DEX paid on bonding)\n• 1st curated Ship $GLASS deployed & paired with $SSHIP\n• Anti-spam cooldown active until tomorrow's launch\n\n${PUMP_SSHIP_URL}`,
+    topic: 'Day 1 YUKI CORP + SwarmShip fleet recap: official YukiCorp ($YUKI), mother coin SSHIP, and GLASS all live in one unified pool, DEX paid on bonding.',
+    fallbackText: `YUKI CORP Day 1 fleet recap:\n• Official YukiCorp ($YUKI) live on Pump.fun\n• Unified with mother pool SSHIP + GLASS\n• 70/20/10 model (20% holder rewards) & DEX paid on bonding\n\n${PUMP_YUKI_URL}`,
   },
 ];
 
@@ -133,7 +137,7 @@ async function main(): Promise<void> {
         model: config.geminiWorkerModel,
         systemInstruction:
           'You are Herald, the transparent social agent for SwarmShip ($SSHIP) on Solana. Write ONE sharp, authentic, non-scammy English tweet (<= 265 chars including URLs). Never promise financial returns or 100x. Always include the most relevant link.',
-        prompt: `Write tweet #${slotIndex + 1}/9 about: ${slot.topic}\nLinks you can use: ${PUMP_SSHIP_URL}, ${PUMP_GLASS_URL}, ${GITHUB_URL}\nMother CA: ${MOTHER_MINT}`,
+        prompt: `Write tweet #${slotIndex + 1}/9 about: ${slot.topic}\nLinks you can use: ${PUMP_YUKI_URL}, ${PUMP_SSHIP_URL}, ${GITHUB_URL}, Telegram: ${TELEGRAM_URL}\nYukiCorp ($YUKI) CA: ${CHILD_YUKI_MINT}\nMother SSHIP CA: ${MOTHER_MINT}\nUse at most ONE cashtag ($YUKI preferred).`,
         schema: {
           type: 'object',
           properties: { tweet: { type: 'string' } },
@@ -158,6 +162,28 @@ async function main(): Promise<void> {
       const msg = `[Campaign ${slotIndex + 1}/9] Posted tweet ${res.tweetId}`;
       console.log(msg, '\n', res.text);
       store.emitEvent('herald', 'success', msg, { tweetId: res.tweetId, text: res.text });
+
+      // Mirror every published X post automatically into the bound Telegram group
+      try {
+        const envPath = resolve(process.cwd(), '.env');
+        const fileEnv = existsSync(envPath) ? parseDotEnv(readFileSync(envPath, 'utf8')) : {};
+        const tgToken = (process.env.TELEGRAM_BOT_TOKEN ?? fileEnv.TELEGRAM_BOT_TOKEN ?? '').trim();
+        const tgGroupFile = join(config.dataDir, 'tg-group.json');
+        if (tgToken && existsSync(tgGroupFile)) {
+          const { chatId } = JSON.parse(readFileSync(tgGroupFile, 'utf8')) as { chatId: number };
+          const tweetUrl = `https://x.com/yukicorptek/status/${res.tweetId}`;
+          const tgText = `New official X post from @yukicorptek:\n\n${res.text}\n\nEngage & RT: ${tweetUrl}`;
+          const logoPath = resolve(process.cwd(), 'assets', 'yukicorp-logo.png');
+          if (slotIndex % 2 === 0 && existsSync(logoPath)) {
+            await tgSendPhoto(tgToken, chatId, logoPath, tgText);
+          } else {
+            await tgCall(tgToken, 'sendMessage', { chat_id: chatId, text: tgText });
+          }
+          console.log(`[TG Mirror] Mirrored tweet ${res.tweetId} to Telegram group ${chatId}`);
+        }
+      } catch {
+        // Non-fatal mirror error
+      }
     } else {
       const msg = `[Campaign ${slotIndex + 1}/9] Failed: ${res.reason}`;
       console.error(msg);
@@ -189,12 +215,12 @@ async function main(): Promise<void> {
         // Skip obvious spam/empty mentions
         if (mention.text.trim().length < 3) continue;
 
-        let replyText = `Thanks for checking out SwarmShip ($SSHIP)! 6 real AI agents, max 1 Ship/day, 70/30 fee split, DEX paid after bonding. Full code: ${GITHUB_URL}`;
+        let replyText = `Thanks for checking out YukiCorp ($YUKI) & SwarmShip! 6 real AI agents, 70/20/10 fee model (20% holder rewards), DEX paid after bonding. Join TG: ${TELEGRAM_URL} · ${PUMP_YUKI_URL}`;
         try {
           const gen = await llm.generateJson<{ reply: string; shouldReply: boolean }>({
             model: config.geminiWorkerModel,
             systemInstruction:
-              'You are Herald for SwarmShip ($SSHIP) on Solana. ALWAYS reply in crisp, natural English (never Italian or other languages), <= 220 chars, friendly and honest. Facts: $SSHIP CA is 9v8EN3cPm625izS86nkQUtFuhWYiHD8LXXXLXXTmVEyH, 1st child ship GLASS is GgJTWjtSGqh5vXRpGV4bNxm9EChudirXYJD6o7b4TYDs, 6 real AI agents, max 1 Ship/day, 70/30 creator fee split, DEX paid after bonding, 100% open-source at https://github.com/yukicorpglobal-arch/swarmship. Use at most one cashtag ($SSHIP). Never promise profits. Set shouldReply=false for obvious bot/promo spam.',
+              `You are Herald for YUKI CORP ($YUKI) and SwarmShip (SSHIP) on Solana. ALWAYS reply in crisp, natural English (never Italian or other languages), <= 220 chars, friendly and honest. Highlight official YukiCorp ($YUKI) CA 9LFdh4TDat9vFFosbrhVruoEnqsbyHN2QfPJk3g3Tx6s paired directly into mother pool SSHIP (9v8EN3cPm625izS86nkQUtFuhWYiHD8LXXXLXXTmVEyH), official Telegram group ${TELEGRAM_URL}, 6 real AI agents, max 1 Ship/day, 70/20/10 fee model (20% reserved for holder rewards), DEX paid after bonding, 100% open-source at https://github.com/yukicorpglobal-arch/swarmship. Share the official Telegram link whenever someone asks for TG or community! Use at most ONE cashtag ($YUKI). Never promise profits. Set shouldReply=false for obvious bot/promo spam.`,
             prompt: `Incoming X comment/mention: "${mention.text}"`,
             schema: {
               type: 'object',
@@ -245,16 +271,22 @@ async function main(): Promise<void> {
     }
   }
 
+  const startArg = process.argv.find((a) => a.startsWith('--start='));
   const skipFirst = process.argv.includes('--skip-first');
-  const startIndex = skipFirst ? 1 : 0;
-  if (skipFirst) {
-    console.log('Skipping slot #1 (already published); resuming from slot #2/9.');
+  const startIndex = startArg
+    ? Math.max(0, Math.min(CAMPAIGN_SLOTS.length - 1, Number(startArg.split('=')[1]) || 0))
+    : skipFirst
+      ? 1
+      : 0;
+  const baseOffsetMinutes = CAMPAIGN_SLOTS[startIndex]?.delayMinutesFromStart ?? 0;
+  if (startIndex > 0) {
+    console.log(`Resuming campaign from slot #${startIndex + 1}/${CAMPAIGN_SLOTS.length}.`);
   }
 
   // Schedule campaign posts
   for (let i = startIndex; i < CAMPAIGN_SLOTS.length; i += 1) {
     const slot = CAMPAIGN_SLOTS[i]!;
-    const delayMs = Math.max(0, (slot.delayMinutesFromStart - (skipFirst ? 5 : 0))) * 60_000;
+    const delayMs = Math.max(0, slot.delayMinutesFromStart - baseOffsetMinutes) * 60_000;
     const t = setTimeout(() => {
       void publishSlot(i, slot);
     }, delayMs);

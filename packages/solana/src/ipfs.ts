@@ -53,6 +53,7 @@ export async function uploadMetadataToIpfs(
       description: concept.description,
       image: imageUri,
       twitter: 'https://x.com/yukicorptek',
+      telegram: 'https://t.me/+IA4TWgXBIcBhNmNh',
       website: 'https://github.com/yukicorpglobal-arch/swarmship',
       showName: true,
       createdOn: 'https://pump.fun',
@@ -93,6 +94,7 @@ export async function uploadMetadataToIpfs(
   form.append('symbol', concept.symbol);
   form.append('description', concept.description);
   form.append('twitter', 'https://x.com/yukicorptek');
+  form.append('telegram', 'https://t.me/+IA4TWgXBIcBhNmNh');
   form.append('website', 'https://github.com/yukicorpglobal-arch/swarmship');
   form.append('showName', 'true');
 
