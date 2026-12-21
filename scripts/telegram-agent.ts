@@ -13,7 +13,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { loadConfig, parseDotEnv, StateStore } from '@swarmship/core';
+import { XClient } from '@swarmship/social';
 import { LlmClient } from '@swarmship/agents';
+import {
+  collectAndLogXMetrics,
+  formatRadarMessage,
+  getFounderChatId,
+  runRadarScan,
+  saveFounderChatId,
+} from './yuki-radar.js';
 
 const YUKI_CA = '9LFdh4TDat9vFFosbrhVruoEnqsbyHN2QfPJk3g3Tx6s';
 const YUKI_BONDING_CURVE = '4xiD27D7TseqoFdnkCpdP7xbjZRisL4qkVFM9tzEx4uY';
@@ -515,6 +523,7 @@ async function main(): Promise<void> {
   }
 
   const store = new StateStore(config.dataDir, config.agentPublicKey);
+  const xClient = new XClient(config);
   const llm = new LlmClient(config, store);
 
   const me = await tgCall<TgUser>(token, 'getMe');
@@ -764,6 +773,80 @@ async function main(): Promise<void> {
 
         // 3. Built-in instant slash commands
         const lower = text.toLowerCase();
+
+        // Private phone-bridge commands for the founder (DM 1-to-1 with @YukiCorpSolBot)
+        if (!isGroup && lower.startsWith('/linkme')) {
+          const existingFounder = getFounderChatId(config.dataDir);
+          if (existingFounder && existingFounder !== chatId) {
+            await tgCall(token, 'sendMessage', {
+              chat_id: chatId,
+              text: 'Founder link is already bound to another private chat.',
+            });
+            continue;
+          }
+          saveFounderChatId(config.dataDir, chatId, msg.from?.first_name ?? 'Alessandro');
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            text: [
+              '❄️ Telefono collegato con successo a Yukina (YUKI CORP)!',
+              '',
+              'Da qui in privato puoi parlarmi in italiano dal letto quando vuoi:',
+              '• /radar — trova subito 5 thread X freschi su AI/Solana + bozze umane pronte da copiare',
+              '• /metrics — report live di @yukicorptek, wallet Solana e gruppo TG',
+              '• Scrivimi qualsiasi cosa in italiano (es. "traduci questo per X: ...") e ti preparo subito il testo!',
+              '',
+              'Riceverai anche il Morning Radar automatico ogni 6 ore proprio qui.',
+            ].join('\n'),
+          });
+          console.log(`[Founder Link] Bound private founder chat ${chatId}`);
+          continue;
+        }
+
+        if (!isGroup && lower.startsWith('/radar')) {
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            text: '🛰️ Scansione X in corso... tra 5 secondi ti mando i 5 thread migliori + bozze pronte!',
+          });
+          const [metrics, ops] = await Promise.all([
+            collectAndLogXMetrics(xClient, config.dataDir),
+            runRadarScan(xClient, llm, config.geminiWorkerModel),
+          ]);
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            text: formatRadarMessage(ops, metrics),
+            disable_web_page_preview: true,
+          });
+          continue;
+        }
+
+        if (!isGroup && lower.startsWith('/metrics')) {
+          const metrics = await collectAndLogXMetrics(xClient, config.dataDir);
+          let sciameSol = '—';
+          let feeSol = '—';
+          try {
+            const [b1, b2] = await Promise.all([
+              auditConnection.getBalance(new PublicKey(config.agentPublicKey)),
+              auditConnection.getBalance(new PublicKey(config.devPayoutWallet)),
+            ]);
+            sciameSol = `${(b1 / 1e9).toFixed(4)} SOL`;
+            feeSol = `${(b2 / 1e9).toFixed(4)} SOL`;
+          } catch {
+            // ignore
+          }
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            text: [
+              '📊 REPORT LIVE YUKI CORP (Telefono Founder)',
+              '',
+              `• X @yukicorptek: ${metrics.current?.followers ?? '?'} followers · ${metrics.current?.tweetCount ?? '?'} post`,
+              `• Wallet Sciame (10%): ${sciameSol}`,
+              `• Wallet FeeSciame (70%): ${feeSol}`,
+              `• TG Captcha: ${communityState.humansVerified} umani verificati · ${communityState.botsBlocked} bot bloccati`,
+              `• Proposte Gatekeeper: ${communityState.pitches.length}`,
+            ].join('\n'),
+          });
+          continue;
+        }
         if (lower.startsWith('/migrate')) {
           const admin = !isGroup || (await isChatAdmin(token, chatId, msg));
           if (admin) {
@@ -1116,6 +1199,35 @@ async function main(): Promise<void> {
 
         // 4. Smart AI reply for community messages (greetings, questions, mentions, project chat)
         const isPrivate = msg.chat.type === 'private';
+        const founderChatId = getFounderChatId(config.dataDir);
+        const isFounderDm = isPrivate && founderChatId === chatId;
+
+        if (isFounderDm) {
+          let italianReply = 'Eccomi! Dimmi pure cosa devo tradurre, preparare per X/TG o controllare — oppure usa /radar e /metrics.';
+          try {
+            const gen = await llm.generateJson<{ reply: string }>({
+              model: config.geminiWorkerModel,
+              systemInstruction: `Sei Yukina, l'assistente personale privata di Alessandro (founder di YUKI CORP / $YUKI) sul suo telefono tramite Telegram. Rispondi SEMPRE in italiano conciso, caldo e pratico. Se ti chiede di tradurre o scrivere una risposta/post per X o Telegram, fornisci subito il testo pronto in inglese perfetto (con 0 spam e max 1 cashtag $YUKI se è un tweet). Ricorda i fatti reali: $YUKI CA ${YUKI_CA} è sulla bonding curve Pump.fun (DEX pagato al bonding), 6 agenti AI open-source su GitHub (${GITHUB_URL}), 70/20/10 fee split, Yukina AI Warlord Lite v1.0 ZIP gratis in chat, azienda europea AI in costituzione.`,
+              prompt: `Messaggio privato del founder dal telefono: "${text}"`,
+              schema: {
+                type: 'object',
+                properties: { reply: { type: 'string' } },
+                required: ['reply'],
+              },
+              estimatedCostUsd: 0.002,
+              mockResponse: () => ({ reply: italianReply }),
+            });
+            if (gen.data.reply?.trim()) italianReply = gen.data.reply.trim();
+          } catch {
+            // fallback
+          }
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            text: italianReply,
+            disable_web_page_preview: true,
+          });
+          continue;
+        }
         const mentionsBot = lower.includes(`@${botUsername}`);
         const repliedToBot = msg.reply_to_message?.from?.id === me.id;
         // Don't interrupt the founder's own anonymous-admin posts unless explicitly mentioned/replied to

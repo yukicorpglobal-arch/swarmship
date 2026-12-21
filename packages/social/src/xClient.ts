@@ -29,6 +29,25 @@ export interface XDirectMessage {
   createdAt?: string;
 }
 
+export interface XSearchTweet {
+  id: string;
+  text: string;
+  authorId: string;
+  authorUsername?: string;
+  likes: number;
+  replies: number;
+  retweets: number;
+  createdAt?: string;
+}
+
+export interface XAccountMetrics {
+  id: string;
+  username: string;
+  followers: number;
+  following: number;
+  tweetCount: number;
+}
+
 export interface XPostResult {
   ok: boolean;
   dryRun: boolean;
@@ -319,6 +338,77 @@ export class XClient {
     }
     const json = (await res.json()) as { data?: { dm_event_id?: string } };
     return { ok: true, status: res.status, eventId: json.data?.dm_event_id };
+  }
+
+  async getAccountMetrics(): Promise<XAccountMetrics | null> {
+    if (!this.accessToken) return null;
+    const res = await this.fetchAuthedGet(
+      `${X_USERS_ME_URL}?user.fields=public_metrics`
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      data?: {
+        id?: string;
+        username?: string;
+        public_metrics?: {
+          followers_count?: number;
+          following_count?: number;
+          tweet_count?: number;
+        };
+      };
+    };
+    if (!json.data?.id || !json.data.username) return null;
+    return {
+      id: json.data.id,
+      username: json.data.username,
+      followers: json.data.public_metrics?.followers_count ?? 0,
+      following: json.data.public_metrics?.following_count ?? 0,
+      tweetCount: json.data.public_metrics?.tweet_count ?? 0,
+    };
+  }
+
+  async searchRecentTweets(query: string, maxResults = 15): Promise<XSearchTweet[]> {
+    if (!this.accessToken) return [];
+    const params = new URLSearchParams({
+      query,
+      max_results: String(Math.min(100, Math.max(10, maxResults))),
+      'tweet.fields': 'public_metrics,created_at,author_id',
+      expansions: 'author_id',
+      'user.fields': 'username',
+    });
+    const url = `https://api.x.com/2/tweets/search/recent?${params.toString()}`;
+    const res = await this.fetchAuthedGet(url);
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      data?: Array<{
+        id: string;
+        text: string;
+        author_id: string;
+        created_at?: string;
+        public_metrics?: {
+          like_count?: number;
+          reply_count?: number;
+          retweet_count?: number;
+        };
+      }>;
+      includes?: {
+        users?: Array<{ id: string; username: string }>;
+      };
+    };
+    const userMap = new Map<string, string>();
+    for (const u of json.includes?.users ?? []) {
+      userMap.set(u.id, u.username);
+    }
+    return (json.data ?? []).map((t) => ({
+      id: t.id,
+      text: t.text,
+      authorId: t.author_id,
+      authorUsername: userMap.get(t.author_id),
+      likes: t.public_metrics?.like_count ?? 0,
+      replies: t.public_metrics?.reply_count ?? 0,
+      retweets: t.public_metrics?.retweet_count ?? 0,
+      createdAt: t.created_at,
+    }));
   }
 
   async postTweet(

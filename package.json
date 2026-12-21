@@ -23,6 +23,7 @@
     "daemon": "node --import tsx apps/dashboard/src/cli.ts daemon",
     "x:campaign": "node --import tsx scripts/x-campaign.ts",
     "x:dm": "node --import tsx scripts/x-dm-responder.ts",
+    "yuki:radar": "node --import tsx scripts/yuki-radar.ts",
     "telegram:bot": "node --import tsx scripts/telegram-agent.ts",
     "treasury:check": "node --import tsx apps/dashboard/src/cli.ts treasury",
     "status": "node --import tsx apps/dashboard/src/cli.ts status",
