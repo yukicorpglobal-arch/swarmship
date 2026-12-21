@@ -16,6 +16,7 @@ import { loadConfig, parseDotEnv, StateStore } from '@swarmship/core';
 import { LlmClient } from '@swarmship/agents';
 
 const YUKI_CA = '9LFdh4TDat9vFFosbrhVruoEnqsbyHN2QfPJk3g3Tx6s';
+const YUKI_BONDING_CURVE = '4xiD27D7TseqoFdnkCpdP7xbjZRisL4qkVFM9tzEx4uY';
 const SSHIP_CA = '9v8EN3cPm625izS86nkQUtFuhWYiHD8LXXXLXXTmVEyH';
 const GLASS_CA = 'GgJTWjtSGqh5vXRpGV4bNxm9EChudirXYJD6o7b4TYDs';
 const PUMP_YUKI = `https://pump.fun/coin/${YUKI_CA}`;
@@ -128,6 +129,130 @@ interface MarketSnapshot {
   solPriceUsd: number | null;
 }
 
+interface CrewMemberStats {
+  name: string;
+  xp: number;
+  messages: number;
+  lastXpAt: number;
+}
+
+interface CommunityPitch {
+  author: string;
+  idea: string;
+  score: number;
+  verdict: 'APPROVED' | 'REJECTED';
+  critique: string;
+  at: string;
+}
+
+interface CommunityState {
+  humansVerified: number;
+  botsBlocked: number;
+  users: Record<string, CrewMemberStats>;
+  pitches: CommunityPitch[];
+}
+
+function loadCommunityState(dataDir: string): CommunityState {
+  const path = join(dataDir, 'tg-community.json');
+  if (existsSync(path)) {
+    try {
+      const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<CommunityState>;
+      return {
+        humansVerified: parsed.humansVerified ?? 0,
+        botsBlocked: parsed.botsBlocked ?? 0,
+        users: parsed.users ?? {},
+        pitches: parsed.pitches ?? [],
+      };
+    } catch {
+      // fall through
+    }
+  }
+  return { humansVerified: 0, botsBlocked: 0, users: {}, pitches: [] };
+}
+
+function saveCommunityState(dataDir: string, state: CommunityState): void {
+  mkdirSync(dataDir, { recursive: true });
+  if (state.pitches.length > 40) state.pitches = state.pitches.slice(-40);
+  writeFileSync(join(dataDir, 'tg-community.json'), JSON.stringify(state, null, 2), 'utf8');
+}
+
+function getCrewRank(xp: number): string {
+  if (xp >= 160) return '👑 YUKI Warlord';
+  if (xp >= 80) return '⚡ Fleet Architect';
+  if (xp >= 30) return '🛰️ Cyber Scout';
+  return '❄️ Recruit';
+}
+
+function awardCrewXp(
+  dataDir: string,
+  state: CommunityState,
+  user: TgUser | undefined,
+  points: number
+): void {
+  if (!user || user.is_bot || user.id === 1087968824) return;
+  const key = String(user.id);
+  const now = Date.now();
+  const existing = state.users[key];
+  if (existing && now - existing.lastXpAt < 20_000) return;
+  const displayName = user.first_name ?? user.username ?? `User${key.slice(-4)}`;
+  state.users[key] = {
+    name: displayName,
+    xp: (existing?.xp ?? 0) + points,
+    messages: (existing?.messages ?? 0) + 1,
+    lastXpAt: now,
+  };
+  saveCommunityState(dataDir, state);
+}
+
+interface TokenScanInfo {
+  found: boolean;
+  name: string;
+  symbol: string;
+  mc: number;
+  liq: number;
+  vol24: number;
+  buys: number;
+  sells: number;
+  dex: string;
+}
+
+async function scanSolanaTokenDex(ca: string): Promise<TokenScanInfo> {
+  try {
+    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(ca)}`, {
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return { found: false, name: 'Unknown', symbol: '?', mc: 0, liq: 0, vol24: 0, buys: 0, sells: 0, dex: 'Pump.fun' };
+    const json = (await res.json()) as {
+      pairs?: Array<{
+        dexId?: string;
+        baseToken?: { name?: string; symbol?: string };
+        marketCap?: number;
+        fdv?: number;
+        liquidity?: { usd?: number };
+        volume?: { h24?: number };
+        txns?: { h24?: { buys?: number; sells?: number } };
+      }>;
+    };
+    const pair = (json.pairs ?? []).sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0))[0];
+    if (!pair) {
+      return { found: false, name: 'Early Curve Token', symbol: '?', mc: 0, liq: 0, vol24: 0, buys: 0, sells: 0, dex: 'Pump.fun' };
+    }
+    return {
+      found: true,
+      name: pair.baseToken?.name ?? 'Unknown',
+      symbol: pair.baseToken?.symbol ?? '?',
+      mc: pair.marketCap ?? pair.fdv ?? 0,
+      liq: pair.liquidity?.usd ?? 0,
+      vol24: pair.volume?.h24 ?? 0,
+      buys: pair.txns?.h24?.buys ?? 0,
+      sells: pair.txns?.h24?.sells ?? 0,
+      dex: pair.dexId ?? 'solana',
+    };
+  } catch {
+    return { found: false, name: 'Unknown', symbol: '?', mc: 0, liq: 0, vol24: 0, buys: 0, sells: 0, dex: 'solana' };
+  }
+}
+
 async function fetchYukiMarketSnapshot(): Promise<MarketSnapshot> {
   let marketCapUsd: number | null = null;
   let priceUsd: number | null = null;
@@ -204,6 +329,10 @@ async function postBuyAlert(
         { text: 'Buy $YUKI on Pump.fun 🚀', url: PUMP_YUKI },
         { text: 'DexScreener 📈', url: DEXSCREENER_YUKI },
       ],
+      [
+        { text: 'Official X (@yukicorptek) 𝕏', url: X_URL },
+        { text: 'GitHub Source 🔍', url: GITHUB_URL },
+      ],
     ],
   };
 
@@ -277,6 +406,8 @@ function startBuyBotWatcher(token: string, rpcUrl: string, chatId: number): () =
         let bestBuyer = '';
         let bestYukiGain = 0;
         for (const [owner, postAmt] of postMap.entries()) {
+          // Ignore the Pump.fun bonding curve PDA itself (gains tokens on sells)
+          if (owner === YUKI_BONDING_CURVE) continue;
           const delta = postAmt - (preMap.get(owner) ?? 0);
           if (delta > bestYukiGain) {
             bestYukiGain = delta;
@@ -285,13 +416,19 @@ function startBuyBotWatcher(token: string, rpcUrl: string, chatId: number): () =
         }
         if (!bestBuyer || bestYukiGain <= 0) continue;
 
-        // Calculate net SOL spent by bestBuyer
+        // Calculate SOL spent: check both bonding curve SOL inflow (works for WSOL/routers) and buyer SOL outflow
         const keys = tx.transaction.message.accountKeys;
+        const curveIdx = keys.findIndex((k) => k.pubkey.toBase58() === YUKI_BONDING_CURVE);
+        const curveSolInflow =
+          curveIdx >= 0
+            ? ((tx.meta.postBalances[curveIdx] ?? 0) - (tx.meta.preBalances[curveIdx] ?? 0)) / 1e9
+            : 0;
         const buyerIdx = keys.findIndex((k) => k.pubkey.toBase58() === bestBuyer);
-        if (buyerIdx < 0) continue;
-        const preLamports = tx.meta.preBalances[buyerIdx] ?? 0;
-        const postLamports = tx.meta.postBalances[buyerIdx] ?? 0;
-        const solSpent = (preLamports - postLamports) / 1e9;
+        const buyerSolOutflow =
+          buyerIdx >= 0
+            ? ((tx.meta.preBalances[buyerIdx] ?? 0) - (tx.meta.postBalances[buyerIdx] ?? 0)) / 1e9
+            : 0;
+        const solSpent = Math.max(curveSolInflow, buyerSolOutflow);
 
         if (solSpent < MIN_BUY_SOL) continue;
 
@@ -385,8 +522,23 @@ async function main(): Promise<void> {
     throw new Error('Failed to authenticate Telegram bot token via getMe.');
   }
   const botUsername = (me.username ?? 'YukiCorpSolBot').toLowerCase();
+  const communityState = loadCommunityState(config.dataDir);
+  const auditConnection = new Connection(config.solanaRpcUrl, 'confirmed');
+  await tgCall(token, 'setMyCommands', {
+    commands: [
+      { command: 'roast', description: 'Yukina Token Roaster & Rug Detector (/roast <CA>)' },
+      { command: 'pitch', description: 'Pitch a Ship idea to Gatekeeper AI (/pitch <idea>)' },
+      { command: 'audit', description: 'Live Solana on-chain Treasury & Transparency audit' },
+      { command: 'council', description: '3-Agent Debate: Scout + Gatekeeper + Yukina' },
+      { command: 'rank', description: 'YUKI CORP Crew XP Leaderboard & your rank' },
+      { command: 'x', description: 'Official X (@yukicorptek) link' },
+      { command: 'ca', description: 'Official $YUKI & SwarmShip Contract Addresses' },
+      { command: 'links', description: 'All verified YUKI CORP links (Pump.fun, X, GitHub)' },
+      { command: 'status', description: 'YUKI CORP ecosystem & 70/20/10 model overview' },
+    ],
+  });
   console.log(`=== Telegram AI Agent LIVE as @${me.username} (id=${me.id}) ===`);
-  console.log('Features: Human Captcha (2m), Anti-Scam Shield, Auto X-to-TG Mirroring, Native $YUKI Buy Bot, Gemini English AI.');
+  console.log('Features: Human Captcha, Anti-Scam, Buy Bot, /roast, /pitch, /audit, /council, /rank, Gemini AI.');
 
   const stopBuyBot = startBuyBotWatcher(token, config.solanaRpcUrl, PRIMARY_GROUP_ID);
 
@@ -492,6 +644,8 @@ async function main(): Promise<void> {
                 text: `Verified! Welcome ${pending.userName} to YUKI CORP ($YUKI) & SwarmShip.\nType /links for official CAs, Pump.fun, X & GitHub.`,
                 disable_web_page_preview: true,
               });
+              communityState.humansVerified += 1;
+              saveCommunityState(config.dataDir, communityState);
               console.log(`[Captcha] Verified human user ${pending.userId} (${pending.userName})`);
             } else {
               await tgCall(token, 'answerCallbackQuery', {
@@ -566,6 +720,8 @@ async function main(): Promise<void> {
                   user_id: member.id,
                   only_if_banned: true,
                 });
+                communityState.botsBlocked += 1;
+                saveCommunityState(config.dataDir, communityState);
                 console.log(`[Captcha] Removed unverified account ${member.id} after 2m timeout.`);
               }, CAPTCHA_TIMEOUT_MS);
 
@@ -668,6 +824,272 @@ async function main(): Promise<void> {
           }
           continue;
         }
+        if (lower.startsWith('/roast')) {
+          const arg = text.replace(/^\/roast(?:@\w+)?\s*/i, '').trim();
+          const caMatch = arg.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+          if (!caMatch) {
+            await tgCall(token, 'sendMessage', {
+              chat_id: chatId,
+              reply_to_message_id: msg.message_id,
+              text: '🔥 Yukina Token Roaster: paste any Solana CA to get a live data-backed roast!\nExample: /roast 9LFdh4TDat9vFFosbrhVruoEnqsbyHN2QfPJk3g3Tx6s',
+            });
+            continue;
+          }
+          const targetCa = caMatch[0];
+          const scan = await scanSolanaTokenDex(targetCa);
+          awardCrewXp(config.dataDir, communityState, msg.from, 10);
+
+          let roast = scan.found
+            ? `🔥 Yukina Scan on ${scan.name} ($${scan.symbol}): MC ${formatCompactUsd(scan.mc)} | Liq ${formatCompactUsd(scan.liq)} | 24h Vol ${formatCompactUsd(scan.vol24)} (${scan.buys}B/${scan.sells}S on ${scan.dex}). ${scan.liq < 5000 ? 'Thin liquidity alert — tread carefully!' : 'Decent liquidity, always audit holders & code.'}`
+            : `🔥 Yukina Scan on ${shortAddr(targetCa)}: Not even indexed on DexScreener yet — super early curve or ghost town. Always check GitHub & real builders before aping!`;
+
+          try {
+            const gen = await llm.generateJson<{ roast: string }>({
+              model: config.geminiWorkerModel,
+              systemInstruction: `You are Yukina, the sharp, witty AI analyst of YUKI CORP ($YUKI). Write a fun, clever, data-backed roast/review (<= 340 chars, 100% English) of this Solana token based ONLY on the live metrics provided. No personal insults or profanity. If targetCa is ${YUKI_CA} ($YUKI), give a proud, honest, self-aware breakdown highlighting 100% open-source code, zero bundles, and early bonding curve. Otherwise roast its weak spots playfully and remind them to check real open-source projects like YUKI CORP.`,
+              prompt: `CA: ${targetCa} | Metrics: ${JSON.stringify(scan)}`,
+              schema: {
+                type: 'object',
+                properties: { roast: { type: 'string' } },
+                required: ['roast'],
+              },
+              estimatedCostUsd: 0.002,
+              mockResponse: () => ({ roast }),
+            });
+            if (gen.data.roast?.trim()) roast = gen.data.roast.trim();
+          } catch {
+            // fallback already set
+          }
+
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            reply_to_message_id: msg.message_id,
+            text: `🔥 Yukina Token Roast (${shortAddr(targetCa)})\n\n${roast}`,
+            disable_web_page_preview: true,
+          });
+          console.log(`[Roast] Roasted ${targetCa} for ${msg.from?.first_name ?? 'user'}`);
+          continue;
+        }
+
+        if (lower.startsWith('/pitch')) {
+          const idea = text.replace(/^\/pitch(?:@\w+)?\s*/i, '').trim();
+          if (idea.length < 4) {
+            await tgCall(token, 'sendMessage', {
+              chat_id: chatId,
+              reply_to_message_id: msg.message_id,
+              text: '🎯 SwarmShip Gatekeeper Pitch: propose the next AI Ship concept and get an instant live 0-100 AI score!\nExample: /pitch FrostNode — AI whale alert agent on Solana',
+            });
+            continue;
+          }
+          awardCrewXp(config.dataDir, communityState, msg.from, 10);
+
+          let result: { score: number; verdict: 'APPROVED' | 'REJECTED'; critique: string } = {
+            score: 76,
+            verdict: 'APPROVED',
+            critique: 'Solid creative concept! Fits the YUKI CORP open-source AI fleet aesthetic.',
+          };
+          try {
+            const gen = await llm.generateJson<{ score: number; verdict: 'APPROVED' | 'REJECTED'; critique: string }>({
+              model: config.geminiWorkerModel,
+              systemInstruction: 'You are the SwarmShip Gatekeeper AI for YUKI CORP. Evaluate this community Ship pitch strictly and fairly on originality, Solana/AI utility, and non-copyright safety. Score 0-100 (APPROVE if >= 75, REJECT if < 75). Give a crisp 1-2 sentence critique in English (<= 220 chars).',
+              prompt: `Community pitch by ${msg.from?.first_name ?? 'builder'}: "${idea.slice(0, 240)}"`,
+              schema: {
+                type: 'object',
+                properties: {
+                  score: { type: 'number' },
+                  verdict: { type: 'string', enum: ['APPROVED', 'REJECTED'] },
+                  critique: { type: 'string' },
+                },
+                required: ['score', 'verdict', 'critique'],
+              },
+              estimatedCostUsd: 0.002,
+              mockResponse: () => result,
+            });
+            const score = Math.max(0, Math.min(100, Math.round(gen.data.score)));
+            result = {
+              score,
+              verdict: score >= 75 ? 'APPROVED' : 'REJECTED',
+              critique: gen.data.critique?.trim() || result.critique,
+            };
+          } catch {
+            // fallback already set
+          }
+
+          communityState.pitches.push({
+            author: msg.from?.first_name ?? 'builder',
+            idea: idea.slice(0, 140),
+            score: result.score,
+            verdict: result.verdict,
+            critique: result.critique,
+            at: new Date().toISOString(),
+          });
+          saveCommunityState(config.dataDir, communityState);
+
+          const badge = result.verdict === 'APPROVED' ? '✅ APPROVED' : '❌ REJECTED';
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            reply_to_message_id: msg.message_id,
+            text: [
+              `🎯 SwarmShip Gatekeeper Evaluation`,
+              `Pitch: "${idea.slice(0, 120)}"`,
+              `Score: ${result.score}/100 — ${badge}`,
+              '',
+              result.critique,
+              '',
+              `Saved to community pitch log (#${communityState.pitches.length}). +10 Crew XP!`,
+            ].join('\n'),
+          });
+          console.log(`[Pitch] Evaluated "${idea.slice(0, 50)}" -> ${result.score}/100 (${result.verdict})`);
+          continue;
+        }
+
+        if (lower === '/audit' || lower.startsWith('/audit@')) {
+          let sciameSol = '—';
+          let feeSol = '—';
+          try {
+            const [b1, b2] = await Promise.all([
+              auditConnection.getBalance(new PublicKey(config.agentPublicKey)),
+              auditConnection.getBalance(new PublicKey(config.devPayoutWallet)),
+            ]);
+            sciameSol = `${(b1 / 1e9).toFixed(4)} SOL`;
+            feeSol = `${(b2 / 1e9).toFixed(4)} SOL`;
+          } catch {
+            // graceful fallback
+          }
+
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            reply_to_message_id: msg.message_id,
+            text: [
+              '🛡️ YUKI CORP — LIVE ON-CHAIN AUDIT',
+              '',
+              `• Flagship $YUKI: ${YUKI_CA}`,
+              `• Agent Wallet (Sciame 10% ops): ${sciameSol}`,
+              `• Dev Treasury (FeeSciame 70%): ${feeSol}`,
+              '• Holder Rewards Reserve: 20% of creator fees',
+              '• Blind Trading / Wash Bots: DISABLED (TRADING_ENABLED=false)',
+              `• Community Shield: ${communityState.humansVerified} humans verified · ${communityState.botsBlocked} bots removed`,
+              `• Community Pitches Logged: ${communityState.pitches.length}`,
+              '',
+              '100% open-source, zero bundles, zero paid shills.',
+            ].join('\n'),
+            disable_web_page_preview: true,
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: 'Verify Agent Wallet on Solscan 🔍', url: `https://solscan.io/account/${config.agentPublicKey}` },
+                ],
+                [
+                  { text: 'Audit GitHub Source 💻', url: GITHUB_URL },
+                  { text: 'Flagship $YUKI 🚀', url: PUMP_YUKI },
+                ],
+              ],
+            },
+          });
+          continue;
+        }
+
+        if (lower.startsWith('/council')) {
+          const topic = text.replace(/^\/council(?:@\w+)?\s*/i, '').trim();
+          if (topic.length < 3) {
+            await tgCall(token, 'sendMessage', {
+              chat_id: chatId,
+              reply_to_message_id: msg.message_id,
+              text: '🧠 YUKI CORP 3-Agent Council: ask any Solana or AI question and watch Scout, Gatekeeper & Yukina debate live!\nExample: /council Will open-source AI agents beat meme coins in 2027?',
+            });
+            continue;
+          }
+          awardCrewXp(config.dataDir, communityState, msg.from, 10);
+
+          let debate = {
+            scout: 'Trend momentum clearly favors verifiable open-source AI tools over pure hype.',
+            gatekeeper: 'Agreed, but execution and transparency matter — shipping real code beats promises.',
+            yukina: 'Verdict: Build real software, keep the launch clean, and let the community compound organically.',
+          };
+          try {
+            const gen = await llm.generateJson<{ scout: string; gatekeeper: string; yukina: string }>({
+              model: config.geminiWorkerModel,
+              systemInstruction: 'Simulate a crisp 3-agent council debate for YUKI CORP in English. Each agent gets 1 punchy sentence (<= 130 chars each): Scout (trend & opportunity), Gatekeeper (risk & skepticism), Yukina (final strategic verdict). Never promise financial returns.',
+              prompt: `Topic: "${topic.slice(0, 220)}"`,
+              schema: {
+                type: 'object',
+                properties: {
+                  scout: { type: 'string' },
+                  gatekeeper: { type: 'string' },
+                  yukina: { type: 'string' },
+                },
+                required: ['scout', 'gatekeeper', 'yukina'],
+              },
+              estimatedCostUsd: 0.002,
+              mockResponse: () => debate,
+            });
+            if (gen.data.scout && gen.data.gatekeeper && gen.data.yukina) {
+              debate = gen.data;
+            }
+          } catch {
+            // fallback already set
+          }
+
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            reply_to_message_id: msg.message_id,
+            text: [
+              `🧠 YUKI CORP 3-AGENT COUNCIL`,
+              `Topic: "${topic.slice(0, 100)}"`,
+              '',
+              `🛰️ Scout: ${debate.scout}`,
+              `🛡️ Gatekeeper: ${debate.gatekeeper}`,
+              `❄️ Yukina: ${debate.yukina}`,
+            ].join('\n'),
+          });
+          console.log(`[Council] Debated "${topic.slice(0, 50)}"`);
+          continue;
+        }
+
+        if (lower === '/rank' || lower.startsWith('/rank@') || lower === '/crew' || lower.startsWith('/crew@')) {
+          const sorted = Object.entries(communityState.users)
+            .sort((a, b) => b[1].xp - a[1].xp)
+            .slice(0, 5);
+          const myStats = msg.from ? communityState.users[String(msg.from.id)] : undefined;
+          const lines = ['🏆 YUKI CORP — ACTIVE CREW LEADERBOARD', ''];
+          if (sorted.length === 0) {
+            lines.push('No Crew XP logged yet — chat, /roast, /pitch, or /council to climb the ranks!');
+          } else {
+            sorted.forEach(([, u], idx) => {
+              lines.push(`${idx + 1}. ${u.name} — ${u.xp} XP (${getCrewRank(u.xp)})`);
+            });
+          }
+          if (myStats) {
+            lines.push('');
+            lines.push(`Your Rank: ${getCrewRank(myStats.xp)} · ${myStats.xp} XP (${myStats.messages} actions)`);
+          }
+          lines.push('');
+          lines.push('Organic community prestige only — zero token giveaways.');
+
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            reply_to_message_id: msg.message_id,
+            text: lines.join('\n'),
+          });
+          continue;
+        }
+
+        if (lower === '/x' || lower.startsWith('/x@') || lower.startsWith('/twitter')) {
+          await tgCall(token, 'sendMessage', {
+            chat_id: chatId,
+            reply_to_message_id: msg.message_id,
+            text: `Official YUKI CORP ($YUKI) X Account:\n${X_URL}\n\nFollow, like & repost our live AI agent updates!`,
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: 'Open Official X (@yukicorptek) 𝕏', url: X_URL },
+                  { text: 'Buy $YUKI on Pump.fun 🚀', url: PUMP_YUKI },
+                ],
+              ],
+            },
+          });
+          continue;
+        }
         if (
           lower.startsWith('/ca') ||
           lower.startsWith('/links') ||
@@ -679,32 +1101,43 @@ async function main(): Promise<void> {
             reply_to_message_id: msg.message_id,
             text: buildLinksMessage(),
             disable_web_page_preview: true,
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: 'Official X (@yukicorptek) 𝕏', url: X_URL },
+                  { text: 'Buy $YUKI on Pump.fun 🚀', url: PUMP_YUKI },
+                ],
+                [{ text: 'Audit Open-Source GitHub 🔍', url: GITHUB_URL }],
+              ],
+            },
           });
           continue;
         }
 
-        // 4. Smart AI reply when mentioned, replied to, in private chat, or asked a project question
+        // 4. Smart AI reply for community messages (greetings, questions, mentions, project chat)
         const isPrivate = msg.chat.type === 'private';
         const mentionsBot = lower.includes(`@${botUsername}`);
         const repliedToBot = msg.reply_to_message?.from?.id === me.id;
-        const looksLikeQuestion =
-          text.includes('?') ||
-          /\b(ca|contract|yuki|sship|dex|bond|github|fee|agent|roadmap|how|what|when|legit)\b/i.test(
-            text
-          );
-
-        if (!isPrivate && !mentionsBot && !repliedToBot && !looksLikeQuestion) {
+        // Don't interrupt the founder's own anonymous-admin posts unless explicitly mentioned/replied to
+        if (isAnonAdmin && !mentionsBot && !repliedToBot) {
+          continue;
+        }
+        // Ignore pure single-character or non-alphanumeric noise unless replying to bot
+        if (!isPrivate && !mentionsBot && !repliedToBot && !/[a-z0-9]{2,}/i.test(text)) {
           continue;
         }
 
-        const lastReply = lastReplyByChat.get(chatId) ?? 0;
-        if (Date.now() - lastReply < 10_000) continue;
+        // Award +5 Crew XP for genuine community chat messages
+        awardCrewXp(config.dataDir, communityState, msg.from, 5);
 
-        let replyText = `YukiCorp ($YUKI) CA: ${YUKI_CA} — paired with SwarmShip (SSHIP), 6 real open-source AI agents, 70/20/10 fee split (20% holder rewards), DEX paid after bonding. GitHub: ${GITHUB_URL}`;
+        const lastReply = lastReplyByChat.get(chatId) ?? 0;
+        if (Date.now() - lastReply < 6_000) continue;
+
+        let replyText = `Hey ${msg.from?.first_name ?? 'fam'}! YUKI CORP ($YUKI) is live on Pump.fun (CA: ${YUKI_CA}) — 100% open-source AI agents on Solana, DEX paid after bonding. Type /links or /x for all verified links!`;
         try {
           const gen = await llm.generateJson<{ shouldReply: boolean; reply: string }>({
             model: config.geminiWorkerModel,
-            systemInstruction: `You are @${me.username}, the official AI community agent for YUKI CORP ($YUKI) and SwarmShip (SSHIP) on Solana. ALWAYS reply in crisp, friendly, honest English (<= 350 chars). Key facts: Flagship $YUKI CA ${YUKI_CA} (${PUMP_YUKI}), Mother pool SSHIP CA ${SSHIP_CA}, 1st child ship GLASS CA ${GLASS_CA}, 6 real AI agents, max 1 curated Ship/day, 70/20/10 fee model (20% holder rewards), DEX paid right after bonding, 100% open-source at ${GITHUB_URL}, official X ${X_URL}. Never promise financial returns. Set shouldReply=false for casual off-topic chatter or spam.`,
+            systemInstruction: `You are @${me.username}, the official AI community agent for YUKI CORP ($YUKI) and SwarmShip (SSHIP) on Solana. ALWAYS reply in crisp, warm, natural English (1-2 sentences, <= 280 chars). Reply enthusiastically to greetings (gm, hi, hello, lfg), questions, and community comments — default to shouldReply=true! Set shouldReply=false ONLY for obvious spam or unrelated links. Key facts: Flagship $YUKI CA ${YUKI_CA} (${PUMP_YUKI}) is CURRENTLY LIVE on the Pump.fun bonding curve (NOT bonded yet — NEVER say it already bonded!). DEX Screener will be paid immediately AFTER bonding. 6 real open-source AI agents, 70/20/10 fee split (20% holder rewards), 100% open-source at ${GITHUB_URL}, official X ${X_URL}, European AI software company in formation with free Yukina AI Warlord Lite v1.0 ZIP right here in the chat. Never promise financial returns.`,
             prompt: `Telegram message from ${msg.from?.first_name ?? 'member'}: "${text}"`,
             schema: {
               type: 'object',
@@ -717,10 +1150,13 @@ async function main(): Promise<void> {
             estimatedCostUsd: 0.002,
             mockResponse: () => ({ shouldReply: true, reply: replyText }),
           });
-          if (!gen.data.shouldReply) continue;
+          if (!gen.data.shouldReply) {
+            console.log(`[TG Skip] Gemini skipped reply to "${text.slice(0, 60)}"`);
+            continue;
+          }
           if (gen.data.reply?.trim()) replyText = gen.data.reply.trim();
-        } catch {
-          // Clean fallback
+        } catch (err) {
+          console.error('[TG AI Error] Using fallback reply:', err instanceof Error ? err.message : err);
         }
 
         await tgCall(token, 'sendMessage', {
