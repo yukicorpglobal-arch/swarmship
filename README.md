@@ -1,6 +1,18 @@
-# SwarmShip (`$SSHIP`)
+# YUKI CORP (`$YUKI`) & SwarmShip (`$SSHIP`)
 
-**6 real specialized AI agents. Hard anti-spam guardrails. Transparent 70/30 Creator Fee Sharing on Solana & Pump.fun.**
+> ### ❄️ FREE OPEN-SOURCE RELEASE: Yukina AI Warlord Lite v1.0 — Keep Your RAM. Run AI on Your Own PC.
+> While closed-source AI giants tell consumers their RAM belongs in corporate data centers, lock new models behind enterprise-only invites, and hit paying subscribers with opaque usage walls and automated bot rejections, **YUKI CORP builds in the open — for real users.**
+>
+> **Download Free Community Edition (`300 KB`, 100% Pure HTML/JS):**
+> - **[Direct Download: `YukiCorp-Warlord-Lite-v1.0.zip`](https://github.com/yukicorpglobal-arch/swarmship/raw/main/releases/YukiCorp-Warlord-Lite-v1.0.zip)**
+> - **Zero `.exe`, zero Python/Node install, zero Windows Firewall ports** — unzip & double-click `yuki-warlord-lite.html`
+> - **Windows Defender Verified:** `0 threats` · **SHA-256:** `D31DC64872478B6F2B75EC6003A4C428CF5649BA4F2D61DF7672D2F21A8E8ED2`
+> - **Live Features:** Solana Token Radar & Liquidity Scanner (no wallet needed) + Yukina Warlord Single-Agent Tactical Chat (works offline + optional free Gemini 3.5 Flash Lite key)
+> - **Official Links:** [Flagship `$YUKI` on Pump.fun](https://pump.fun/coin/9LFdh4TDat9vFFosbrhVruoEnqsbyHN2QfPJk3g3Tx6s) · [Official Telegram](https://t.me/+IA4TWgXBIcBhNmNh) · [Official X (`@yukicorptek`)](https://x.com/yukicorptek)
+
+---
+
+**6 real specialized AI agents. Hard anti-spam guardrails. Transparent 70/20/10 Creator Fee Sharing on Solana & Pump.fun.**
 
 SwarmShip is an open-source response to closed-source "30-agent" token spammers. Instead of calling one prompt under 30 aliases and flooding Pump.fun every 10 minutes with dead coins, SwarmShip runs **6 distinct agents** with strict on-chain and programmatic limits, full transparency, and a live Command Center dashboard.
 
